@@ -1,0 +1,338 @@
+class TeamStats {
+  final int servicesCount;
+  final int documentsCount;
+  final int openIncidents;
+  final double avgMttrMinutes;
+
+  const TeamStats({
+    required this.servicesCount,
+    required this.documentsCount,
+    required this.openIncidents,
+    required this.avgMttrMinutes,
+  });
+
+  factory TeamStats.fromJson(Map<String, dynamic> json) {
+    return TeamStats(
+      servicesCount: (json['services_count'] as num?)?.toInt() ?? 0,
+      documentsCount: (json['documents_count'] as num?)?.toInt() ?? 0,
+      openIncidents: (json['open_incidents'] as num?)?.toInt() ?? 0,
+      avgMttrMinutes: (json['avg_mttr_minutes'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class TeamInfo {
+  final String teamId;
+  final String teamName;
+  final String inviteCode;
+  final TeamStats stats;
+
+  const TeamInfo({
+    required this.teamId,
+    required this.teamName,
+    required this.inviteCode,
+    required this.stats,
+  });
+
+  factory TeamInfo.fromJson(Map<String, dynamic> json) {
+    return TeamInfo(
+      teamId: json['team_id']?.toString() ?? '',
+      teamName: json['team_name']?.toString() ?? '',
+      inviteCode: json['invite_code']?.toString() ?? '',
+      stats: TeamStats.fromJson(
+        (json['stats'] as Map<String, dynamic>?) ?? const {},
+      ),
+    );
+  }
+}
+
+class ServiceModel {
+  final String id;
+  final String name;
+  final String stack;
+  final int slaMinutes;
+  final String ownerEmail;
+
+  const ServiceModel({
+    required this.id,
+    required this.name,
+    required this.stack,
+    required this.slaMinutes,
+    required this.ownerEmail,
+  });
+
+  factory ServiceModel.fromJson(Map<String, dynamic> json) {
+    return ServiceModel(
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      stack: json['stack']?.toString() ?? '',
+      slaMinutes: (json['sla_minutes'] as num?)?.toInt() ?? 30,
+      ownerEmail: json['owner_email']?.toString() ?? '',
+    );
+  }
+}
+
+class Citation {
+  final String sourceFile;
+  final String sectionTitle;
+  final double similarity;
+
+  const Citation({
+    required this.sourceFile,
+    required this.sectionTitle,
+    required this.similarity,
+  });
+
+  factory Citation.fromJson(Map<String, dynamic> json) {
+    return Citation(
+      sourceFile: json['source_file']?.toString() ?? '',
+      sectionTitle: json['section_title']?.toString() ?? '',
+      similarity: (json['similarity'] as num?)?.toDouble() ?? 0.0,
+    );
+  }
+}
+
+class MitigationStep {
+  final int stepNumber;
+  final String action;
+  final String command;
+  final Citation? citation;
+
+  const MitigationStep({
+    required this.stepNumber,
+    required this.action,
+    required this.command,
+    this.citation,
+  });
+
+  factory MitigationStep.fromJson(Map<String, dynamic> json) {
+    return MitigationStep(
+      stepNumber: (json['step_number'] as num?)?.toInt() ?? 1,
+      action: json['action']?.toString() ?? '',
+      command: json['command']?.toString() ?? '',
+      citation: json['citation'] is Map<String, dynamic>
+          ? Citation.fromJson(json['citation'] as Map<String, dynamic>)
+          : null,
+    );
+  }
+}
+
+class PastIncidentMatch {
+  final String incidentId;
+  final String title;
+  final String resolutionSummary;
+
+  const PastIncidentMatch({
+    required this.incidentId,
+    required this.title,
+    required this.resolutionSummary,
+  });
+
+  factory PastIncidentMatch.fromJson(Map<String, dynamic> json) {
+    return PastIncidentMatch(
+      incidentId: json['incident_id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      resolutionSummary: json['resolution_summary']?.toString() ?? '',
+    );
+  }
+}
+
+class MitigationPlan {
+  final bool runbookFound;
+  final String summary;
+  final List<MitigationStep> steps;
+  final List<PastIncidentMatch> pastIncidentMatches;
+
+  const MitigationPlan({
+    required this.runbookFound,
+    required this.summary,
+    required this.steps,
+    required this.pastIncidentMatches,
+  });
+
+  factory MitigationPlan.fromJson(Map<String, dynamic> json) {
+    final rawSteps = (json['steps'] as List<dynamic>?) ?? const [];
+    final rawMatches =
+        (json['past_incident_matches'] as List<dynamic>?) ?? const [];
+    return MitigationPlan(
+      runbookFound: json['runbook_found'] as bool? ?? false,
+      summary: json['summary']?.toString() ?? '',
+      steps: rawSteps
+          .whereType<Map<String, dynamic>>()
+          .map(MitigationStep.fromJson)
+          .toList(),
+      pastIncidentMatches: rawMatches
+          .whereType<Map<String, dynamic>>()
+          .map(PastIncidentMatch.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class IncidentEvent {
+  final String id;
+  final String incidentId;
+  final String authorEmail;
+  final String note;
+  final String createdAt;
+
+  const IncidentEvent({
+    required this.id,
+    required this.incidentId,
+    required this.authorEmail,
+    required this.note,
+    required this.createdAt,
+  });
+
+  factory IncidentEvent.fromJson(Map<String, dynamic> json) {
+    return IncidentEvent(
+      id: json['id']?.toString() ?? '',
+      incidentId: json['incident_id']?.toString() ?? '',
+      authorEmail: json['author_email']?.toString() ?? '',
+      note: json['note']?.toString() ?? '',
+      createdAt: json['created_at']?.toString() ?? '',
+    );
+  }
+}
+
+class IncidentSummary {
+  final String id;
+  final String title;
+  final String serviceName;
+  final String severity;
+  final String status;
+  final String detectedAt;
+  final String? resolvedAt;
+
+  const IncidentSummary({
+    required this.id,
+    required this.title,
+    required this.serviceName,
+    required this.severity,
+    required this.status,
+    required this.detectedAt,
+    this.resolvedAt,
+  });
+
+  factory IncidentSummary.fromJson(Map<String, dynamic> json) {
+    return IncidentSummary(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      serviceName: json['service_name']?.toString() ?? 'general',
+      severity: json['severity']?.toString() ?? 'SEV-2',
+      status: json['status']?.toString() ?? 'OPEN',
+      detectedAt: json['detected_at']?.toString() ?? '',
+      resolvedAt: json['resolved_at']?.toString(),
+    );
+  }
+}
+
+class IncidentDetail {
+  final String id;
+  final String title;
+  final String serviceName;
+  final String severity;
+  final String status;
+  final String errorSignature;
+  final String rawLog;
+  final MitigationPlan mitigation;
+  final String? postmortemMd;
+  final double? mttrMinutes;
+  final bool? slaBreached;
+  final String detectedAt;
+  final String? resolvedAt;
+  final List<IncidentEvent> events;
+
+  const IncidentDetail({
+    required this.id,
+    required this.title,
+    required this.serviceName,
+    required this.severity,
+    required this.status,
+    required this.errorSignature,
+    required this.rawLog,
+    required this.mitigation,
+    this.postmortemMd,
+    this.mttrMinutes,
+    this.slaBreached,
+    required this.detectedAt,
+    this.resolvedAt,
+    required this.events,
+  });
+
+  factory IncidentDetail.fromJson(Map<String, dynamic> json) {
+    final rawEvents = (json['events'] as List<dynamic>?) ?? const [];
+    final mitJson = (json['mitigation_json'] as Map<String, dynamic>?) ??
+        (json['mitigation'] as Map<String, dynamic>?) ??
+        const {};
+    return IncidentDetail(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      serviceName: json['service_name']?.toString() ?? 'general',
+      severity: json['severity']?.toString() ?? 'SEV-2',
+      status: json['status']?.toString() ?? 'OPEN',
+      errorSignature: json['error_signature']?.toString() ?? '',
+      rawLog: json['raw_log']?.toString() ?? '',
+      mitigation: MitigationPlan.fromJson(mitJson),
+      postmortemMd: json['postmortem_md']?.toString(),
+      mttrMinutes: (json['mttr_minutes'] as num?)?.toDouble(),
+      slaBreached: json['sla_breached'] as bool?,
+      detectedAt: json['detected_at']?.toString() ?? '',
+      resolvedAt: json['resolved_at']?.toString(),
+      events: rawEvents
+          .whereType<Map<String, dynamic>>()
+          .map(IncidentEvent.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class TriageResponse {
+  final IncidentSummary incident;
+  final MitigationPlan mitigation;
+
+  const TriageResponse({
+    required this.incident,
+    required this.mitigation,
+  });
+
+  factory TriageResponse.fromJson(Map<String, dynamic> json) {
+    return TriageResponse(
+      incident: IncidentSummary.fromJson(
+        (json['incident'] as Map<String, dynamic>?) ?? const {},
+      ),
+      mitigation: MitigationPlan.fromJson(
+        (json['mitigation'] as Map<String, dynamic>?) ?? const {},
+      ),
+    );
+  }
+}
+
+class ResolveResponse {
+  final String incidentId;
+  final String status;
+  final double mttrMinutes;
+  final bool slaBreached;
+  final String postmortemMd;
+  final int indexedChunks;
+
+  const ResolveResponse({
+    required this.incidentId,
+    required this.status,
+    required this.mttrMinutes,
+    required this.slaBreached,
+    required this.postmortemMd,
+    required this.indexedChunks,
+  });
+
+  factory ResolveResponse.fromJson(Map<String, dynamic> json) {
+    return ResolveResponse(
+      incidentId: json['incident_id']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'RESOLVED',
+      mttrMinutes: (json['mttr_minutes'] as num?)?.toDouble() ?? 0.0,
+      slaBreached: json['sla_breached'] as bool? ?? false,
+      postmortemMd: json['postmortem_md']?.toString() ?? '',
+      indexedChunks: (json['indexed_chunks'] as num?)?.toInt() ?? 0,
+    );
+  }
+}

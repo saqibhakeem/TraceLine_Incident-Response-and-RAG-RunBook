@@ -1,0 +1,145 @@
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
+import { api } from "../lib/api";
+import { useAuth } from "./AuthContext";
+import { Service, DocumentItem, IncidentSummary } from "../types";
+
+export type IncidentFilter = "ALL" | "OPEN" | "RESOLVED";
+
+interface WorkspaceDataContextType {
+  services: Service[];
+  documents: DocumentItem[];
+  knowledgeLoading: boolean;
+  hasLoadedKnowledge: boolean;
+  refreshKnowledge: (force?: boolean) => Promise<void>;
+  removeDocumentFromCache: (id: string) => void;
+
+  getIncidents: (filter: IncidentFilter) => IncidentSummary[];
+  incidentsLoading: boolean;
+  hasLoadedIncidents: (filter: IncidentFilter) => boolean;
+  refreshIncidents: (filter?: IncidentFilter, force?: boolean) => Promise<void>;
+  invalidateIncidents: () => void;
+}
+
+const WorkspaceDataContext = createContext<WorkspaceDataContextType | undefined>(undefined);
+
+export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { activeTeam } = useAuth();
+  const teamId = activeTeam?.team_id ?? null;
+
+  const [services, setServices] = useState<Service[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [knowledgeLoading, setKnowledgeLoading] = useState(false);
+  const [hasLoadedKnowledge, setHasLoadedKnowledge] = useState(false);
+  const hasLoadedKnowledgeRef = useRef(false);
+
+  const [incidentsByFilter, setIncidentsByFilter] = useState<Partial<Record<IncidentFilter, IncidentSummary[]>>>({});
+  const [incidentsLoading, setIncidentsLoading] = useState(false);
+  const incidentsByFilterRef = useRef<Partial<Record<IncidentFilter, IncidentSummary[]>>>({});
+
+  useEffect(() => {
+    setServices([]);
+    setDocuments([]);
+    setHasLoadedKnowledge(false);
+    hasLoadedKnowledgeRef.current = false;
+    setIncidentsByFilter({});
+    incidentsByFilterRef.current = {};
+  }, [teamId]);
+
+  const refreshKnowledge = useCallback(
+    async (force = false) => {
+      if (!teamId) return;
+      const alreadyLoaded = hasLoadedKnowledgeRef.current;
+
+      if (!alreadyLoaded || force) {
+        if (!alreadyLoaded) {
+          setKnowledgeLoading(true);
+        }
+        try {
+          const [svcRes, docRes] = await Promise.all([
+            api.get<Service[]>("/services"),
+            api.get<DocumentItem[]>("/documents"),
+          ]);
+          setServices(svcRes.data);
+          setDocuments(docRes.data);
+          setHasLoadedKnowledge(true);
+          hasLoadedKnowledgeRef.current = true;
+        } catch (err) {
+          console.error("Failed to fetch knowledge hub data", err);
+        } finally {
+          setKnowledgeLoading(false);
+        }
+      }
+    },
+    [teamId]
+  );
+
+  const removeDocumentFromCache = useCallback((id: string) => {
+    setDocuments((prev) => prev.filter((d) => d.id !== id));
+  }, []);
+
+  const refreshIncidents = useCallback(
+    async (filter: IncidentFilter = "ALL", force = false) => {
+      if (!teamId) return;
+      const alreadyCached = incidentsByFilterRef.current[filter] !== undefined;
+      if (alreadyCached && !force) return;
+
+      const param = filter === "ALL" ? "" : `?status=${filter}`;
+      if (!alreadyCached) {
+        setIncidentsLoading(true);
+      }
+      try {
+        const res = await api.get<IncidentSummary[]>(`/incidents${param}`);
+        incidentsByFilterRef.current = { ...incidentsByFilterRef.current, [filter]: res.data };
+        setIncidentsByFilter(incidentsByFilterRef.current);
+      } catch (err) {
+        console.error("Failed to load incidents", err);
+      } finally {
+        setIncidentsLoading(false);
+      }
+    },
+    [teamId]
+  );
+
+  const invalidateIncidents = useCallback(() => {
+    incidentsByFilterRef.current = {};
+    setIncidentsByFilter({});
+  }, []);
+
+  const getIncidents = useCallback(
+    (filter: IncidentFilter) => incidentsByFilter[filter] ?? [],
+    [incidentsByFilter]
+  );
+
+  const hasLoadedIncidents = useCallback(
+    (filter: IncidentFilter) => incidentsByFilter[filter] !== undefined,
+    [incidentsByFilter]
+  );
+
+  return (
+    <WorkspaceDataContext.Provider
+      value={{
+        services,
+        documents,
+        knowledgeLoading,
+        hasLoadedKnowledge,
+        refreshKnowledge,
+        removeDocumentFromCache,
+        getIncidents,
+        incidentsLoading,
+        hasLoadedIncidents,
+        refreshIncidents,
+        invalidateIncidents,
+      }}
+    >
+      {children}
+    </WorkspaceDataContext.Provider>
+  );
+};
+
+export const useWorkspaceData = () => {
+  const ctx = useContext(WorkspaceDataContext);
+  if (!ctx) {
+    throw new Error("useWorkspaceData must be used within a WorkspaceDataProvider");
+  }
+  return ctx;
+};
