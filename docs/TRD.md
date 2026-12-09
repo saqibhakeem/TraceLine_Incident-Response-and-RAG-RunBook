@@ -29,10 +29,10 @@ Implement a deterministic bounded tool loop (`max_iterations = 4` per agent) usi
 - **Empty Knowledge Base:** If a team has zero uploaded documents, Agent 2 skips vector retrieval and returns a structured warning: `"No runbooks indexed for this team. Upload runbooks in the Knowledge Hub to enable grounded remediation."`
 
 ## 4. Deployment Configuration
-- **Backend (Render Web Service):**
-  - Build command: `pip install -r requirements.txt && python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"` (pre-downloads ONNX model during build so cold starts stay fast).
-  - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Backend (Northflank Container / Render Web Service):**
+  - **Northflank (Docker):** Build context `backend/`, Dockerfile `backend/Dockerfile` (`python:3.12-slim`, pre-caches `BAAI/bge-small-en-v1.5` into `/app/.cache/fastembed`, runs as non-root `appuser`, exposes port `8000` via `${PORT:-8000}`).
+  - **Render / Railway:** Build command `pip install -r requirements.txt && python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"`, start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 - **Frontend (Vercel):**
   - Root directory: `web/`, Framework: Vite, Env vars: `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 - **Mobile (Flutter):**
-  - Build release APK (`flutter build apk --release`) pointing `API_BASE_URL` to the live Render backend URL for demo recording and physical device testing.
+  - Build release APK (`flutter build apk --release --dart-define=API_BASE_URL=<LIVE_BACKEND_URL>/api/v1`) pointing `API_BASE_URL` to the live Northflank or Render backend URL for physical device testing.

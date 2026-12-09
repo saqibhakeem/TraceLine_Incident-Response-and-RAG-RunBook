@@ -1,8 +1,11 @@
 import asyncio
-from typing import Any, Dict, List, Optional
+import json
+import time
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from groq import AsyncGroq
 
 from app.core.config import settings
+from app.schemas.incident import AgentTrace
 
 _groq_client_override: Optional[Any] = None
 
@@ -26,6 +29,7 @@ async def execute_groq_completion(
     tools: Optional[List[Dict[str, Any]]] = None,
     response_format: Optional[Dict[str, Any]] = None,
     temperature: float = 0.1,
+    max_tokens: int = 1500,
 ) -> Any:
     # Groq rejects combining tool definitions with JSON mode
     actual_tools = tools if tools else None
@@ -42,6 +46,7 @@ async def execute_groq_completion(
                 "model": current_model,
                 "messages": messages,
                 "temperature": temperature,
+                "max_tokens": max_tokens,
             }
             if actual_tools:
                 kwargs["tools"] = actual_tools
@@ -60,6 +65,7 @@ async def execute_groq_completion(
                         "model": current_model,
                         "messages": messages,
                         "temperature": temperature,
+                        "max_tokens": max_tokens,
                     }
                     if response_format:
                         fallback_kwargs["response_format"] = response_format
@@ -75,3 +81,51 @@ async def execute_groq_completion(
                 await asyncio.sleep(delays[attempt])
             else:
                 raise e
+
+
+async def execute_tool_calls_parallel(
+    tool_calls: List[Any],
+    agent_name: str,
+    executor: Callable[[str, Dict[str, Any]], Awaitable[Any]],
+    on_trace: Optional[Callable[[AgentTrace], Awaitable[None]]] = None,
+) -> Tuple[List[Dict[str, Any]], List[AgentTrace], List[Tuple[str, Any]]]:
+    async def _run_single(tc: Any) -> Tuple[Dict[str, Any], AgentTrace, Tuple[str, Any]]:
+        start_t = time.perf_counter()
+        tool_name = tc.function.name
+        status_str = "success"
+        try:
+            args = json.loads(tc.function.arguments or "{}")
+            result = await executor(tool_name, args)
+        except Exception as exc:
+            result = {"error": str(exc)}
+            status_str = "error"
+
+        duration_ms = int((time.perf_counter() - start_t) * 1000)
+        trace = AgentTrace(
+            agent=agent_name,
+            tool=tool_name,
+            duration_ms=max(1, duration_ms),
+            status=status_str,
+        )
+        tool_msg = {
+            "role": "tool",
+            "tool_call_id": tc.id,
+            "content": json.dumps(result),
+        }
+        return tool_msg, trace, (tool_name, result)
+
+    # Execute same-turn tool calls concurrently while preserving original tool_calls order
+    batch_results = await asyncio.gather(*(_run_single(tc) for tc in tool_calls))
+
+    tool_messages: List[Dict[str, Any]] = []
+    step_traces: List[AgentTrace] = []
+    named_outputs: List[Tuple[str, Any]] = []
+
+    for tool_msg, trace, named_out in batch_results:
+        tool_messages.append(tool_msg)
+        step_traces.append(trace)
+        named_outputs.append(named_out)
+        if on_trace:
+            await on_trace(trace)
+
+    return tool_messages, step_traces, named_outputs

@@ -84,12 +84,6 @@ class AuthController extends ChangeNotifier {
     await refreshTeam();
   }
 
-  Future<void> demoLogin() async {
-    final result = await api.demoLogin();
-    await _saveSession(result);
-    await refreshTeam();
-  }
-
   Future<void> createTeam(String name) async {
     await api.createTeam(name);
     await refreshTeam();

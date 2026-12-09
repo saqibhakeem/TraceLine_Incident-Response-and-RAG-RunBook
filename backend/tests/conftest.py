@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import settings
 from app.core.database import set_supabase_client_override
+from app.core.rate_limit import reset_rate_limits
 from app.main import app
 
 TEST_JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long-super-safe"
@@ -217,6 +218,13 @@ class MockSupabaseClient:
                 return EmptyResponse()
 
         return RPCBuilder(self, func_name, params)
+
+
+@pytest.fixture(autouse=True)
+def clear_rate_limits():
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
 
 
 @pytest.fixture

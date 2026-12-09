@@ -1,9 +1,8 @@
 import json
-import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from supabase import Client
 
-from app.agents.groq_client import execute_groq_completion
+from app.agents.groq_client import execute_groq_completion, execute_tool_calls_parallel
 from app.core.config import settings
 from app.schemas.incident import AgentTrace, TriageReport
 from app.tools.db_tools import lookup_service_registry
@@ -56,6 +55,7 @@ async def run_triage_agent(
     team_id: str,
     client: Client,
     service_id_hint: Optional[str] = None,
+    on_trace: Optional[Callable[[AgentTrace], Awaitable[None]]] = None,
 ) -> Tuple[TriageReport, List[AgentTrace]]:
     traces: List[AgentTrace] = []
     messages: List[Dict[str, Any]] = [
@@ -92,32 +92,20 @@ async def run_triage_agent(
             ],
         })
 
-        for tc in tool_calls:
-            start_t = time.perf_counter()
-            tool_name = tc.function.name
-            args = json.loads(tc.function.arguments or "{}")
-
+        async def _exec_triage_tool(tool_name: str, args: Dict[str, Any]) -> Any:
             if tool_name == "lookup_service_registry":
                 kw = args.get("service_keyword", "")
-                result = lookup_service_registry(client=client, team_id=team_id, service_keyword=kw)
-            else:
-                result = {"error": f"Unknown tool {tool_name}"}
+                return lookup_service_registry(client=client, team_id=team_id, service_keyword=kw)
+            return {"error": f"Unknown tool {tool_name}"}
 
-            duration_ms = int((time.perf_counter() - start_t) * 1000)
-            traces.append(
-                AgentTrace(
-                    agent="TriageAgent",
-                    tool=tool_name,
-                    duration_ms=max(1, duration_ms),
-                    status="success",
-                )
-            )
-
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tc.id,
-                "content": json.dumps(result),
-            })
+        tool_msgs, step_traces, _ = await execute_tool_calls_parallel(
+            tool_calls=tool_calls,
+            agent_name="TriageAgent",
+            executor=_exec_triage_tool,
+            on_trace=on_trace,
+        )
+        traces.extend(step_traces)
+        messages.extend(tool_msgs)
 
     # Final synthesis turn with JSON mode
     final_messages = [

@@ -205,10 +205,11 @@ class DevSupabaseClient:
 
 
 _dev_client_singleton = DevSupabaseClient()
+_supabase_client_singleton: Optional[Client] = None
 
 
 def get_supabase_client() -> Any:
-    global _client_override
+    global _client_override, _supabase_client_singleton
     if _client_override is not None:
         return _client_override
 
@@ -226,10 +227,13 @@ def get_supabase_client() -> Any:
     if is_placeholder:
         return _dev_client_singleton
 
-    try:
-        return create_client(url, key)
-    except Exception:
-        return _dev_client_singleton
+    if _supabase_client_singleton is None:
+        try:
+            _supabase_client_singleton = create_client(url, key)
+        except Exception:
+            return _dev_client_singleton
+
+    return _supabase_client_singleton
 
 
 def set_supabase_client_override(client: Optional[Any]) -> None:

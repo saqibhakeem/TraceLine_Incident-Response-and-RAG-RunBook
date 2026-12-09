@@ -4,6 +4,7 @@ import { Download, X, ExternalLink } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../lib/api";
+import { downloadPostmortemMarkdown, downloadPostmortemPdf } from "../lib/exportPostmortem";
 import { useWorkspaceData, IncidentFilter } from "../context/WorkspaceDataContext";
 import { IncidentSummary, IncidentDetail } from "../types";
 
@@ -62,15 +63,18 @@ export const IncidentsArchive: React.FC = () => {
 
   const handleDownloadMarkdown = () => {
     if (!selectedIncident?.postmortem_md) return;
-    const blob = new Blob([selectedIncident.postmortem_md], {
-      type: "text/markdown;charset=utf-8",
+    downloadPostmortemMarkdown(selectedIncident.postmortem_md, selectedIncident.id);
+  };
+
+  const handleDownloadPdf = () => {
+    if (!selectedIncident?.postmortem_md) return;
+    downloadPostmortemPdf(selectedIncident.postmortem_md, {
+      incidentId: selectedIncident.id,
+      title: selectedIncident.title,
+      serviceName: selectedIncident.service_name,
+      mttrMinutes: selectedIncident.mttr_minutes,
+      slaBreached: selectedIncident.sla_breached,
     });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `postmortem-${selectedIncident.id.slice(0, 8)}.md`;
-    link.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -241,7 +245,16 @@ export const IncidentsArchive: React.FC = () => {
                   className="px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-xs font-medium text-[#0F172A] flex items-center gap-1.5"
                 >
                   <Download size={13} />
-                  <span>Download .md</span>
+                  <span>.md</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  title="Download report as .pdf"
+                  className="px-3 py-1.5 rounded-md bg-[#18181B] hover:bg-[#27272A] text-xs font-medium text-white flex items-center gap-1.5"
+                >
+                  <Download size={13} />
+                  <span>.pdf</span>
                 </button>
                 <button
                   type="button"

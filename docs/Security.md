@@ -25,3 +25,8 @@ Raw production logs and uploaded runbooks may contain adversarial text (e.g., `"
 ## 3. File Upload & Secret Hygiene
 - Validate file extensions (`.md`, `.txt`, `.pdf` only) and enforce a hard `10 MB` upload ceiling before reading into memory.
 - Store `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_JWT_SECRET` exclusively in `.env` files excluded via `.gitignore`. Provide `.env.example` with placeholder keys.
+
+## 4. Inbound Rate Limiting
+- Pure-Python async sliding-window rate limiter (`backend/app/core/rate_limit.py`, toggleable via `RATE_LIMIT_ENABLED`) returning `429 Too Many Requests` with `Retry-After` headers.
+- **Auth Endpoints (`15 requests / 60s` per client IP via `X-Forwarded-For`):** Protects `POST /api/v1/auth/signin` and `POST /api/v1/auth/signup` from credential stuffing and signup floods.
+- **LLM & Embedding Endpoints (`12 requests / 60s` per authenticated `user_id`):** Protects `POST /api/v1/incidents/triage`, `POST /api/v1/incidents/triage/stream`, and `POST /api/v1/documents/upload` from Groq quota exhaustion and memory spikes.

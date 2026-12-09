@@ -52,7 +52,7 @@ def _signup_and_create_team(
 
 def run_all_evals(base_url: str) -> int:
     ts = int(time.time())
-    client = httpx.Client(base_url=base_url.rstrip("/"), timeout=60.0)
+    client = httpx.Client(base_url=base_url.rstrip("/"), timeout=120.0)
     passed = 0
     total = 5
 

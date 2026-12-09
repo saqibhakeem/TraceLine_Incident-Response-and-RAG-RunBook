@@ -84,24 +84,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _launchDemo() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    try {
-      if (_showServerConfig) {
-        await widget.controller.updateApiBaseUrl(_apiUrlCtrl.text);
-      }
-      await widget.controller.demoLogin();
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final needsTeam = widget.controller.isAuthenticated && widget.controller.needsTeam;
@@ -372,14 +354,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   )
                 : Text(_isSignUp ? 'Create Account' : 'Sign In'),
-          ),
-          const SizedBox(height: 14),
-          const Divider(color: AppColors.border, height: 1),
-          const SizedBox(height: 14),
-          OutlinedButton.icon(
-            onPressed: _loading ? null : _launchDemo,
-            icon: const Icon(Icons.bolt, size: 16, color: AppColors.inkSecondary),
-            label: const Text('Launch Demo Workspace'),
           ),
         ],
       ),

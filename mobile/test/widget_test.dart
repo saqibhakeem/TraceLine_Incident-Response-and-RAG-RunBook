@@ -74,7 +74,7 @@ void main() {
     expect(detail.events.first.note, 'Killed idle backends');
   });
 
-  testWidgets('LoginScreen renders Sign In, Sign Up, and Demo button', (tester) async {
+  testWidgets('LoginScreen renders Sign In and Sign Up', (tester) async {
     final controller = AuthController();
     await tester.pumpWidget(
       MaterialApp(
@@ -87,7 +87,6 @@ void main() {
     expect(find.text('TraceLine'), findsOneWidget);
     expect(find.text('Sign In'), findsNWidgets(2));
     expect(find.text('Sign Up'), findsOneWidget);
-    expect(find.text('Launch Demo Workspace'), findsOneWidget);
   });
 
   testWidgets('SeverityBadge and MitigationStepCard render citation and command', (tester) async {

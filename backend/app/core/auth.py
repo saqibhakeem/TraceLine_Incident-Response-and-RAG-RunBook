@@ -30,7 +30,10 @@ async def get_current_user(
     email: str = ""
 
     # Strategy 1: Decode HS256 using configured SUPABASE_JWT_SECRET
-    if settings.SUPABASE_JWT_SECRET and "your_supabase" not in settings.SUPABASE_JWT_SECRET:
+    has_configured_secret = bool(
+        settings.SUPABASE_JWT_SECRET and "your_supabase" not in settings.SUPABASE_JWT_SECRET
+    )
+    if has_configured_secret:
         try:
             payload = jwt.decode(
                 token,
@@ -43,8 +46,8 @@ async def get_current_user(
         except jwt.PyJWTError:
             user_id = None
 
-    # Strategy 2: Decode HS256 using development JWT secret
-    if not user_id:
+    # Strategy 2: Only allow development JWT secret when SUPABASE_JWT_SECRET is not configured
+    if not user_id and not has_configured_secret:
         try:
             payload = jwt.decode(
                 token,

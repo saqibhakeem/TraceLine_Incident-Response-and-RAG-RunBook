@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Terminal, ArrowRight, AlertCircle, Zap } from "lucide-react";
+import { Terminal, ArrowRight, AlertCircle } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
 export const Login: React.FC = () => {
-  const { user, needsTeam, signIn, signUp, createTeam, joinTeam, demoLogin } = useAuth();
+  const { user, needsTeam, signIn, signUp, createTeam, joinTeam } = useAuth();
   const navigate = useNavigate();
 
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
@@ -51,20 +51,6 @@ export const Login: React.FC = () => {
       navigate("/war-room");
     } catch (err: any) {
       const msg = err.response?.data?.detail || err.message || "Failed to setup workspace.";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleLaunchDemo = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      await demoLogin();
-      navigate("/war-room");
-    } catch (err: any) {
-      const msg = err.response?.data?.detail || err.message || "Demo initialization error.";
       setError(msg);
     } finally {
       setLoading(false);
@@ -236,18 +222,6 @@ export const Login: React.FC = () => {
                 <ArrowRight size={14} />
               </button>
             </form>
-
-            <div className="pt-4 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={handleLaunchDemo}
-                disabled={loading}
-                className="w-full py-2 px-3 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-xs font-medium text-[#0F172A] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                <Zap size={13} className="text-[#475569]" />
-                <span>Launch Demo Workspace</span>
-              </button>
-            </div>
           </div>
         )}
       </div>

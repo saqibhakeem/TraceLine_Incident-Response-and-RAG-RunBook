@@ -16,7 +16,6 @@ interface AuthContextType {
   createTeam: (name: string) => Promise<void>;
   joinTeam: (inviteCode: string) => Promise<void>;
   refreshTeamStats: () => Promise<void>;
-  demoLogin: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -94,7 +93,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser({ id: u.id, email: u.email } as User);
       await refreshTeamStats();
     } catch (backendErr: any) {
-      // 2. Fall back to Supabase auth if backend route fails
+      const status = backendErr.response?.status;
+      if (status && status < 500 && status !== 404) {
+        throw backendErr;
+      }
+      // 2. Fall back to Supabase auth if backend route is unavailable
       const { error, data } = await supabase.auth.signInWithPassword({ email: emailClean, password: pass });
       if (error) throw error;
       if (data.session) {
@@ -119,7 +122,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser({ id: u.id, email: u.email } as User);
       await refreshTeamStats();
     } catch (backendErr: any) {
-      // 2. Fall back to Supabase auth if backend route fails
+      const status = backendErr.response?.status;
+      if (status && status < 500 && status !== 404) {
+        throw backendErr;
+      }
+      // 2. Fall back to Supabase auth if backend route is unavailable
       const { error, data } = await supabase.auth.signUp({ email: emailClean, password: pass });
       if (error) throw error;
       if (data.session) {
@@ -131,15 +138,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await refreshTeamStats();
       }
     }
-  };
-
-  const demoLogin = async () => {
-    const res = await api.post("/auth/demo");
-    const { access_token, user: u } = res.data;
-    localStorage.setItem("traceline_token", access_token);
-    localStorage.setItem("traceline_user", u.email);
-    setUser({ id: u.id, email: u.email } as User);
-    await refreshTeamStats();
   };
 
   const signOut = async () => {
@@ -178,7 +176,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createTeam,
         joinTeam,
         refreshTeamStats,
-        demoLogin,
       }}
     >
       {children}

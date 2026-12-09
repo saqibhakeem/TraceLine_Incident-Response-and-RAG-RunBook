@@ -1,12 +1,17 @@
-from typing import List, Optional
+import asyncio
+import json
+from typing import AsyncGenerator, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from supabase import Client
 
 from app.agents.orchestrator import resolve_incident_workflow, triage_and_mitigate
 from app.core.auth import get_current_tenant
 from app.core.database import get_supabase_client
+from app.core.rate_limit import rate_limit_by_user
 from app.schemas.auth import TenantContext
 from app.schemas.incident import (
+    AgentTrace,
     IncidentDetailResponse,
     IncidentEventCreate,
     IncidentEventResponse,
@@ -20,7 +25,12 @@ from app.schemas.incident import (
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
 
-@router.post("/triage", response_model=TriageResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/triage",
+    response_model=TriageResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_by_user(max_requests=12, window_seconds=60))],
+)
 async def triage_incident(
     payload: TriageRequest,
     tenant: TenantContext = Depends(get_current_tenant),
@@ -40,6 +50,60 @@ async def triage_incident(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Triage Pipeline Error: {error_detail}",
         )
+
+
+@router.post(
+    "/triage/stream",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit_by_user(max_requests=12, window_seconds=60))],
+)
+async def triage_incident_stream(
+    payload: TriageRequest,
+    tenant: TenantContext = Depends(get_current_tenant),
+    client: Client = Depends(get_supabase_client),
+) -> StreamingResponse:
+    queue: asyncio.Queue[Optional[str]] = asyncio.Queue()
+
+    async def on_trace(trace: AgentTrace) -> None:
+        event = json.dumps({"type": "trace", "trace": trace.model_dump()})
+        await queue.put(f"data: {event}\n\n")
+
+    async def run_pipeline() -> None:
+        try:
+            result = await triage_and_mitigate(
+                raw_log=payload.raw_log,
+                team_id=tenant.team_id,
+                client=client,
+                service_id_hint=payload.service_id,
+                author_email=tenant.email,
+                on_trace=on_trace,
+            )
+            event = json.dumps({"type": "result", "data": result.model_dump()})
+            await queue.put(f"data: {event}\n\n")
+        except Exception as e:
+            event = json.dumps({"type": "error", "detail": f"Triage Pipeline Error: {str(e)}"})
+            await queue.put(f"data: {event}\n\n")
+        finally:
+            await queue.put(None)
+
+    asyncio.create_task(run_pipeline())
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        while True:
+            item = await queue.get()
+            if item is None:
+                break
+            yield item
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("", response_model=List[IncidentSummary], status_code=status.HTTP_200_OK)

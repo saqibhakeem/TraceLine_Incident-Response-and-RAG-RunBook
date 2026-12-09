@@ -4,6 +4,7 @@ from supabase import Client
 
 from app.core.auth import get_current_tenant
 from app.core.database import get_supabase_client
+from app.core.rate_limit import rate_limit_by_user
 from app.rag.chunker import chunk_document
 from app.rag.embedder import get_embedder
 from app.schemas.auth import TenantContext
@@ -16,7 +17,12 @@ ALLOWED_DOC_TYPES = {"runbook", "architecture", "post_mortem"}
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 
 
-@router.post("/upload", response_model=DocumentUploadResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/upload",
+    response_model=DocumentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_by_user(max_requests=12, window_seconds=60))],
+)
 async def upload_document(
     file: UploadFile = File(...),
     service_id: Optional[str] = Form(None),
@@ -43,6 +49,19 @@ async def upload_document(
         raise HTTPException(
             status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
             detail="File size exceeds the 10 MB maximum limit.",
+        )
+
+    existing_docs = (
+        client.table("documents")
+        .select("id", count="exact")
+        .eq("team_id", tenant.team_id)
+        .execute()
+    )
+    doc_count = existing_docs.count if existing_docs.count is not None else len(existing_docs.data or [])
+    if doc_count >= 25:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Team document limit (25) reached. Delete unused documents before uploading more.",
         )
 
     service_name = "general"

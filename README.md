@@ -65,10 +65,11 @@ cd backend
 pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
-**Cloud Deployment (Render / Railway):**
-- Uses `backend/render.yaml` and `backend/Procfile`.
-- Build Command: `pip install -r requirements.txt && python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"`
-- Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+**Cloud Deployment (Northflank / Render / Railway):**
+- **Northflank (Container):** Set build context to `backend` and Dockerfile path to `backend/Dockerfile` (pre-caches `BAAI/bge-small-en-v1.5` during build, runs as non-root `appuser`, and binds `${PORT:-8000}`). Configure `GROQ_API_KEY`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`, and `ALLOWED_ORIGINS`.
+- **Render / Railway:** Uses `backend/render.yaml` and `backend/Procfile`.
+  - Build Command: `pip install -r requirements.txt && python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5')"`
+  - Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 
 ### 3. Web Frontend (React + Vite)
 ```powershell
@@ -78,7 +79,7 @@ npm run dev
 ```
 **Cloud Deployment (Vercel):**
 - Root directory: `web`
-- Set `VITE_API_BASE_URL` to your deployed backend URL (`https://<your-api>.onrender.com/api/v1`).
+- Set `VITE_API_BASE_URL` to your deployed Northflank or Render backend URL (`https://<your-api-domain>/api/v1`).
 - `web/vercel.json` handles SPA route rewrites.
 
 ### 4. Mobile Companion App (Flutter)
@@ -117,6 +118,8 @@ traceline/
 │   ├── scripts/
 │   │   └── run_evals.py     # 5-test end-to-end evaluation script
 │   ├── tests/               # Pytest suite
+│   ├── .dockerignore
+│   ├── Dockerfile
 │   ├── Procfile
 │   ├── render.yaml
 │   └── requirements.txt

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: str = "http://localhost:5173,https://traceline.vercel.app"
     GROQ_FAST_MODEL: str = "openai/gpt-oss-20b"
     GROQ_REASONING_MODEL: str = "openai/gpt-oss-120b"
+    RATE_LIMIT_ENABLED: bool = True
 
     model_config = SettingsConfigDict(
         env_file=(".env", "backend/.env", "../.env"),

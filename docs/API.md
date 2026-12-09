@@ -16,10 +16,6 @@ Authenticate an existing engineering user.
 - **Request:** `{"email": "oncall@acme.dev", "password": "Password123!"}`
 - **Response `200`:** `{"access_token": "<jwt>", "token_type": "bearer", "user": {"id": "uuid", "email": "oncall@acme.dev"}}`
 
-### `POST /auth/demo`
-One-click instant SRE demo session pre-seeded with team workspace, services, and runbooks.
-- **Response `200`:** `{"access_token": "<jwt>", "token_type": "bearer", "user": {"id": "uuid", "email": "demo-sre@traceline.internal"}}`
-
 ---
 
 ## 1. Health & Workspace
@@ -149,6 +145,12 @@ Triggers the 3-agent pipeline on a raw error log or alert.
     ]
   }
   ```
+
+### `POST /incidents/triage/stream`
+Streaming Server-Sent Events (`text/event-stream`) variant of `POST /incidents/triage`. Accepts the same request body and emits `data: <json>\n\n` events as each agent tool completes:
+- `{"type": "trace", "trace": {"agent": "...", "tool": "...", "duration_ms": 42, "status": "success"}}`
+- `{"type": "result", "data": <TriageResponse>}`
+- `{"type": "error", "detail": "..."}`
 
 ### `GET /incidents`
 List incidents for the team (`?status=OPEN` or `?status=RESOLVED`).

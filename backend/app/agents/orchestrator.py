@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import time
-from typing import Optional
+from typing import Awaitable, Callable, Optional
 from supabase import Client
 
 from app.agents.researcher_agent import run_researcher_agent
@@ -21,13 +21,21 @@ async def triage_and_mitigate(
     client: Client,
     service_id_hint: Optional[str] = None,
     author_email: str = "system@traceline.dev",
+    on_trace: Optional[Callable[[AgentTrace], Awaitable[None]]] = None,
 ) -> TriageResponse:
+    bounded_log = (
+        f"{raw_log[:2000]}\n...[truncated {len(raw_log) - 4000} chars]...\n{raw_log[-2000:]}"
+        if len(raw_log) > 4000
+        else raw_log
+    )
+
     # 1. Triage Agent
     triage_report, triage_traces = await run_triage_agent(
-        raw_log=raw_log,
+        raw_log=bounded_log,
         team_id=team_id,
         client=client,
         service_id_hint=service_id_hint,
+        on_trace=on_trace,
     )
 
     # 2. Researcher Agent
@@ -35,6 +43,7 @@ async def triage_and_mitigate(
         triage=triage_report,
         team_id=team_id,
         client=client,
+        on_trace=on_trace,
     )
 
     # 3. Commander Agent (Incident Creation)
@@ -68,6 +77,8 @@ async def triage_and_mitigate(
         status="success",
     )
     all_traces.append(commander_trace)
+    if on_trace:
+        await on_trace(commander_trace)
 
     return TriageResponse(
         incident=IncidentSummary(

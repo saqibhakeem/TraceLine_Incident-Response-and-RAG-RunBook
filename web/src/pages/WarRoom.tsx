@@ -14,10 +14,14 @@ import {
   FileWarning,
   RefreshCw,
   Activity,
+  Download,
+  Loader2,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api } from "../lib/api";
+import { supabase } from "../lib/supabase";
+import { downloadPostmortemMarkdown, downloadPostmortemPdf } from "../lib/exportPostmortem";
 import { useAuth } from "../context/AuthContext";
 import { useWorkspaceData } from "../context/WorkspaceDataContext";
 import {
@@ -74,6 +78,7 @@ export const WarRoom: React.FC = () => {
 
   const [activeIncident, setActiveIncident] = useState<IncidentDetail | null>(null);
   const [agentTraces, setAgentTraces] = useState<AgentTrace[]>([]);
+  const [traceElapsedMs, setTraceElapsedMs] = useState(0);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   const [eventNote, setEventNote] = useState("");
@@ -88,6 +93,18 @@ export const WarRoom: React.FC = () => {
   useEffect(() => {
     refreshKnowledge();
   }, [refreshKnowledge]);
+
+  useEffect(() => {
+    if (!triageLoading) {
+      setTraceElapsedMs(0);
+      return;
+    }
+    const start = performance.now();
+    const timer = setInterval(() => {
+      setTraceElapsedMs(Math.round(performance.now() - start));
+    }, 100);
+    return () => clearInterval(timer);
+  }, [triageLoading]);
 
   useEffect(() => {
     if (incidentParam) {
@@ -121,15 +138,75 @@ export const WarRoom: React.FC = () => {
     setErrorMsg(null);
     setTriageLoading(true);
     setResolveResult(null);
+    setAgentTraces([]);
 
     try {
-      const res = await api.post<TriageResponse>("/incidents/triage", {
-        raw_log: rawLog,
-        service_id: selectedServiceId || undefined,
+      let token = localStorage.getItem("traceline_token");
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.access_token) {
+          token = data.session.access_token;
+        }
+      } catch {
+        // Fallback to localStorage token
+      }
+
+      const baseUrl = api.defaults.baseURL || "http://localhost:8000/api/v1";
+      const response = await fetch(`${baseUrl}/incidents/triage/stream`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          raw_log: rawLog,
+          service_id: selectedServiceId || undefined,
+        }),
       });
 
-      const triageData = res.data;
-      setAgentTraces(triageData.agent_traces || []);
+      if (!response.ok || !response.body) {
+        const errText = await response.text();
+        let detail = errText;
+        try {
+          const parsed = JSON.parse(errText);
+          if (parsed?.detail) detail = parsed.detail;
+        } catch {
+          // Keep raw text when response is not JSON
+        }
+        throw new Error(detail || `Request failed (${response.status})`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let triageData: TriageResponse | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split("\n\n");
+        buffer = events.pop() ?? "";
+
+        for (const rawEvent of events) {
+          const line = rawEvent
+            .split("\n")
+            .find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          const payload = JSON.parse(line.slice(6));
+          if (payload.type === "trace" && payload.trace) {
+            setAgentTraces((prev) => [...prev, payload.trace]);
+          } else if (payload.type === "result" && payload.data) {
+            triageData = payload.data as TriageResponse;
+          } else if (payload.type === "error") {
+            throw new Error(payload.detail || "Triage pipeline failed.");
+          }
+        }
+      }
+
+      if (!triageData) {
+        throw new Error("Triage stream ended without a final result.");
+      }
 
       const detailRes = await api.get<IncidentDetail>(
         `/incidents/${triageData.incident.id}`
@@ -354,18 +431,20 @@ export const WarRoom: React.FC = () => {
               </span>
             </div>
 
-            {agentTraces.length === 0 ? (
+            {agentTraces.length === 0 && !triageLoading ? (
               <div className="py-6 text-center text-xs text-[#64748B] border border-dashed border-slate-200 rounded-lg bg-[#F8FAFC]">
                 Run triage to inspect agent tool calls and latency.
               </div>
             ) : (
-              <div className="relative pl-4 space-y-4 before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-slate-200">
+              <div className="relative pl-5 space-y-4 before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-px before:bg-slate-200">
                 {agentTraces.map((trace, idx) => (
                   <div
                     key={idx}
-                    className="relative flex items-center justify-between gap-3"
+                    className="relative flex items-center justify-between gap-3 animate-trace-in"
                   >
-                    <span className="absolute -left-4 w-2.5 h-2.5 rounded-full bg-white border-2 border-[#18181B]" />
+                    <span className="absolute -left-5 w-3 h-3 rounded-full bg-emerald-50 border-2 border-emerald-600 flex items-center justify-center">
+                      <span className="w-1 h-1 rounded-full bg-emerald-600" />
+                    </span>
                     <div className="flex items-center gap-2 min-w-0">
                       <span className="text-xs font-medium text-[#0F172A] shrink-0">
                         {trace.agent}
@@ -379,6 +458,33 @@ export const WarRoom: React.FC = () => {
                     </span>
                   </div>
                 ))}
+
+                {triageLoading && (
+                  <div className="relative flex items-center justify-between gap-3 animate-trace-in">
+                    <span className="absolute -left-5 w-3 h-3 rounded-full bg-blue-50 border border-blue-600 flex items-center justify-center">
+                      <Loader2 size={8} className="text-blue-600 animate-spin" />
+                    </span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-medium text-blue-700 shrink-0">
+                        {agentTraces.length === 0
+                          ? "TriageAgent"
+                          : agentTraces.some((t) => t.agent === "ResearcherAgent")
+                          ? "CommanderAgent"
+                          : "ResearcherAgent"}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-mono text-[11px] truncate animate-pulse">
+                        {agentTraces.length === 0
+                          ? "analyzing_error_log..."
+                          : agentTraces.some((t) => t.agent === "ResearcherAgent")
+                          ? "synthesizing_mitigation..."
+                          : "searching_runbooks..."}
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs text-blue-600 shrink-0">
+                      {(traceElapsedMs / 1000).toFixed(1)}s
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -611,12 +717,12 @@ export const WarRoom: React.FC = () => {
               {/* Published Post-Mortem */}
               {activeIncident.postmortem_md && (
                 <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
                     <span className="text-sm font-semibold tracking-tight text-[#0F172A] flex items-center gap-2">
                       <CheckCircle2 size={16} className="text-emerald-600" />
                       <span>Post-Mortem Report</span>
                     </span>
-                    <div className="flex items-center gap-3 text-xs font-mono text-[#64748B]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-[#64748B]">
                       <span>
                         MTTR:{" "}
                         <strong className="text-[#0F172A]">
@@ -632,6 +738,35 @@ export const WarRoom: React.FC = () => {
                       >
                         {activeIncident.sla_breached ? "SLA BREACHED" : "SLA PASS"}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadPostmortemMarkdown(
+                            activeIncident.postmortem_md!,
+                            activeIncident.id
+                          )
+                        }
+                        className="px-2.5 py-1 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-[11px] font-sans font-medium text-[#0F172A] inline-flex items-center gap-1"
+                      >
+                        <Download size={12} />
+                        <span>.md</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadPostmortemPdf(activeIncident.postmortem_md!, {
+                            incidentId: activeIncident.id,
+                            title: activeIncident.title,
+                            serviceName: activeIncident.service_name,
+                            mttrMinutes: activeIncident.mttr_minutes,
+                            slaBreached: activeIncident.sla_breached,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-md bg-[#18181B] hover:bg-[#27272A] text-[11px] font-sans font-medium text-white inline-flex items-center gap-1"
+                      >
+                        <Download size={12} />
+                        <span>.pdf</span>
+                      </button>
                     </div>
                   </div>
                   <div className="prose prose-slate max-w-none">
@@ -741,13 +876,44 @@ export const WarRoom: React.FC = () => {
                 <div className="max-h-[260px] overflow-y-auto p-4 rounded-lg bg-[#F8FAFC] border border-slate-200 prose prose-slate">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>{resolveResult.postmortem_md}</ReactMarkdown>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowResolveModal(false)}
-                  className="w-full py-2.5 rounded-md bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-semibold transition-colors"
-                >
-                  Done
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadPostmortemMarkdown(
+                        resolveResult.postmortem_md,
+                        resolveResult.incident_id
+                      )
+                    }
+                    className="flex-1 py-2 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-[#0F172A] text-xs font-medium transition-colors inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Download size={13} />
+                    <span>Download .md</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadPostmortemPdf(resolveResult.postmortem_md, {
+                        incidentId: resolveResult.incident_id,
+                        title: activeIncident.title,
+                        serviceName: activeIncident.service_name,
+                        mttrMinutes: resolveResult.mttr_minutes,
+                        slaBreached: resolveResult.sla_breached,
+                      })
+                    }
+                    className="flex-1 py-2 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-[#0F172A] text-xs font-medium transition-colors inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Download size={13} />
+                    <span>Download .pdf</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowResolveModal(false)}
+                    className="flex-1 py-2 rounded-md bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-semibold transition-colors"
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleResolveIncident} className="space-y-4">
