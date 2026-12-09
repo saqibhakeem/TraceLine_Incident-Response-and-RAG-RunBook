@@ -42,6 +42,7 @@ def _is_live_supabase() -> bool:
         settings.SUPABASE_URL
         and "your-project-ref" not in settings.SUPABASE_URL
         and "placeholder" not in settings.SUPABASE_URL
+        and "example.supabase.co" not in settings.SUPABASE_URL
     )
 
 

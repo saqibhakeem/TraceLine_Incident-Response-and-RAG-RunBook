@@ -222,6 +222,7 @@ def get_supabase_client() -> Any:
         or not key
         or "your-project-ref" in url
         or "placeholder" in url
+        or "example.supabase.co" in url
         or "your_supabase" in key
     )
     if is_placeholder:

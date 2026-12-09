@@ -1,11 +1,13 @@
 # TraceLine
 
+[![CI](https://github.com/saqibhakeem/TraceLine_Incident-Response-and-RAG-RunBook/actions/workflows/ci.yml/badge.svg)](https://github.com/saqibhakeem/TraceLine_Incident-Response-and-RAG-RunBook/actions/workflows/ci.yml)
+
 Multi-tenant SaaS for Incident Response, Grounded Runbook RAG, and Automated Post-Mortem Generation.
 
 ## Live Deployment & Demo Links
 
 - **Live Web App:** `[Live Web App URL]`
-- **Live API Health:** `[Live API Health URL]`
+- **Live API Health:** https://traceline-incident-response-and-rag.onrender.com/api/v1/health
 - **Demo Video:** `[Demo Video Link]`
 
 ---

@@ -1,10 +1,12 @@
 import pytest
 from httpx import AsyncClient, ASGITransport
+from app.core.config import settings
 from app.main import app
 
 
 @pytest.mark.asyncio
-async def test_signin_rate_limit_returns_429_with_retry_after():
+async def test_signin_rate_limit_returns_429_with_retry_after(monkeypatch):
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         headers = {"X-Forwarded-For": "203.0.113.10"}
         for _ in range(15):
