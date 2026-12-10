@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from supabase import Client
 
 from app.core.config import settings
-from app.core.database import get_supabase_client
+from app.core.database import create_ephemeral_auth_client, get_supabase_client
 from app.core.rate_limit import rate_limit_by_ip
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -110,9 +110,10 @@ async def signup(payload: AuthRequest, client: Client = Depends(get_supabase_cli
 async def signin(payload: AuthRequest, client: Client = Depends(get_supabase_client)) -> AuthResponse:
     email_clean = payload.email.lower().strip()
 
-    if _is_live_supabase() and hasattr(client, "auth"):
+    if _is_live_supabase():
         try:
-            remote_res = client.auth.sign_in_with_password({"email": email_clean, "password": payload.password})
+            auth_client = create_ephemeral_auth_client() or client
+            remote_res = auth_client.auth.sign_in_with_password({"email": email_clean, "password": payload.password})
             if remote_res and getattr(remote_res, "session", None):
                 return AuthResponse(
                     access_token=remote_res.session.access_token,

@@ -1,6 +1,6 @@
 import uuid
 from typing import Any, Dict, List, Optional
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 from app.core.config import settings
 
 _client_override: Optional[Any] = None
@@ -230,11 +230,28 @@ def get_supabase_client() -> Any:
 
     if _supabase_client_singleton is None:
         try:
-            _supabase_client_singleton = create_client(url, key)
+            _supabase_client_singleton = create_client(
+                url,
+                key,
+                options=ClientOptions(auto_refresh_token=False, persist_session=False),
+            )
         except Exception:
             return _dev_client_singleton
 
     return _supabase_client_singleton
+
+
+def create_ephemeral_auth_client() -> Optional[Client]:
+    """Create a disposable client for password sign-in so the shared service_role singleton is never mutated."""
+    url = settings.SUPABASE_URL.strip()
+    key = (settings.SUPABASE_ANON_KEY or settings.SUPABASE_SERVICE_ROLE_KEY).strip()
+    if not url or not key or "your-project-ref" in url or "placeholder" in url or "example.supabase.co" in url:
+        return None
+    return create_client(
+        url,
+        key,
+        options=ClientOptions(auto_refresh_token=False, persist_session=False),
+    )
 
 
 def set_supabase_client_override(client: Optional[Any]) -> None:
