@@ -8,7 +8,6 @@ import '../services/api_client.dart';
 class AuthController extends ChangeNotifier {
   static const _tokenKey = 'traceline_token';
   static const _emailKey = 'traceline_user_email';
-  static const _apiUrlKey = 'traceline_api_base_url';
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -21,6 +20,8 @@ class AuthController extends ChangeNotifier {
   TeamInfo? _activeTeam;
   bool _needsTeam = false;
   bool _initializing = true;
+  bool _oauthPending = false;
+  String? _authError;
 
   List<ServiceModel> _services = [];
   List<IncidentSummary> _incidents = [];
@@ -34,6 +35,8 @@ class AuthController extends ChangeNotifier {
       _supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty;
   bool get isAuthenticated => _token != null && _token!.isNotEmpty;
   bool get initializing => _initializing;
+  bool get oauthPending => _oauthPending;
+  String? get authError => _authError;
   bool get needsTeam => _needsTeam;
   String? get userEmail => _userEmail;
   TeamInfo? get activeTeam => _activeTeam;
@@ -42,30 +45,36 @@ class AuthController extends ChangeNotifier {
   List<TeamMember> get members => _members;
   bool get incidentsLoading => _incidentsLoading;
   bool get hasLoadedIncidents => _hasLoadedIncidents;
-  String get apiBaseUrl => api.baseUrl;
 
   Future<void> init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedUrl = prefs.getString(_apiUrlKey);
-      if (savedUrl != null && savedUrl.isNotEmpty) {
-        api.setBaseUrl(savedUrl);
-      }
 
       if (isSupabaseConfigured) {
         _authSub = Supabase.instance.client.auth.onAuthStateChange.listen(
           (authState) async {
             final session = authState.session;
             if ((authState.event == AuthChangeEvent.signedIn ||
-                    authState.event == AuthChangeEvent.tokenRefreshed) &&
+                    authState.event == AuthChangeEvent.tokenRefreshed ||
+                    authState.event == AuthChangeEvent.initialSession) &&
                 session != null) {
-              await _saveSession(
-                AuthResult(
-                  accessToken: session.accessToken,
-                  email: session.user.email ?? '',
-                ),
-              );
-              await refreshTeam();
+              _oauthPending = true;
+              _authError = null;
+              notifyListeners();
+              try {
+                await _saveSession(
+                  AuthResult(
+                    accessToken: session.accessToken,
+                    email: session.user.email ?? '',
+                  ),
+                );
+                await refreshTeam();
+              } catch (e) {
+                _authError = e.toString();
+              } finally {
+                _oauthPending = false;
+                notifyListeners();
+              }
             }
           },
         );
@@ -89,7 +98,11 @@ class AuthController extends ChangeNotifier {
       api.setToken(_token);
 
       if (_token != null && _token!.isNotEmpty) {
-        await refreshTeam();
+        try {
+          await refreshTeam();
+        } catch (e) {
+          _authError = e.toString();
+        }
       }
     } finally {
       _initializing = false;
@@ -101,13 +114,6 @@ class AuthController extends ChangeNotifier {
   void dispose() {
     _authSub?.cancel();
     super.dispose();
-  }
-
-  Future<void> updateApiBaseUrl(String url) async {
-    api.setBaseUrl(url);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_apiUrlKey, api.baseUrl);
-    notifyListeners();
   }
 
   Future<void> _saveSession(AuthResult result) async {
@@ -139,9 +145,12 @@ class AuthController extends ChangeNotifier {
         'Google sign-in is not configured in this build. Pass SUPABASE_URL and SUPABASE_ANON_KEY via --dart-define.',
       );
     }
+    _authError = null;
+    notifyListeners();
     await Supabase.instance.client.auth.signInWithOAuth(
       OAuthProvider.google,
       redirectTo: 'io.supabase.traceline://login-callback/',
+      authScreenLaunchMode: LaunchMode.externalApplication,
     );
   }
 

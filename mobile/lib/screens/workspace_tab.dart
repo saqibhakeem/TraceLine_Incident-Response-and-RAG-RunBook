@@ -15,19 +15,6 @@ class WorkspaceTab extends StatefulWidget {
 
 class _WorkspaceTabState extends State<WorkspaceTab> {
   bool _copied = false;
-  late final TextEditingController _apiCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _apiCtrl = TextEditingController(text: widget.controller.apiBaseUrl);
-  }
-
-  @override
-  void dispose() {
-    _apiCtrl.dispose();
-    super.dispose();
-  }
 
   Future<void> _copyInvite(String code) async {
     await Clipboard.setData(ClipboardData(text: code));
@@ -309,48 +296,6 @@ class _WorkspaceTabState extends State<WorkspaceTab> {
                         ),
                       );
                     }),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'API Server Endpoint',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _apiCtrl,
-                    style: AppTheme.mono(fontSize: 12),
-                    decoration: const InputDecoration(
-                      hintText: 'http://192.168.1.10:8000/api/v1',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                    onPressed: () async {
-                      await widget.controller.updateApiBaseUrl(_apiCtrl.text);
-                      await widget.controller.refreshTeam();
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('API endpoint updated')),
-                      );
-                    },
-                    child: const Text('Save & Sync'),
-                  ),
                 ],
               ),
             ),

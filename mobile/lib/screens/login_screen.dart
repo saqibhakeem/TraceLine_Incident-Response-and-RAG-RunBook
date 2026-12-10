@@ -17,19 +17,11 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordCtrl = TextEditingController();
   final _teamNameCtrl = TextEditingController();
   final _inviteCodeCtrl = TextEditingController();
-  late final TextEditingController _apiUrlCtrl;
 
   bool _isSignUp = false;
   bool _isJoinTeam = false;
-  bool _showServerConfig = false;
   bool _loading = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _apiUrlCtrl = TextEditingController(text: widget.controller.apiBaseUrl);
-  }
 
   @override
   void dispose() {
@@ -37,7 +29,6 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordCtrl.dispose();
     _teamNameCtrl.dispose();
     _inviteCodeCtrl.dispose();
-    _apiUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -49,9 +40,6 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      if (_showServerConfig) {
-        await widget.controller.updateApiBaseUrl(_apiUrlCtrl.text);
-      }
       if (_isSignUp) {
         await widget.controller.signUp(_emailCtrl.text, _passwordCtrl.text);
       } else {
@@ -71,9 +59,6 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      if (_showServerConfig) {
-        await widget.controller.updateApiBaseUrl(_apiUrlCtrl.text);
-      }
       await widget.controller.signInWithGoogle();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -105,6 +90,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final needsTeam = widget.controller.isAuthenticated && widget.controller.needsTeam;
+    final oauthPending = widget.controller.oauthPending;
+    final displayError = _error ?? widget.controller.authError;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -172,7 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ],
                           ),
                         ),
-                        if (_error != null)
+                        if (displayError != null)
                           Container(
                             margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                             padding: const EdgeInsets.all(12),
@@ -182,7 +169,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               border: Border.all(color: AppColors.sev1Border),
                             ),
                             child: Text(
-                              _error!,
+                              displayError,
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: AppColors.sev1Text,
@@ -191,29 +178,32 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         Padding(
                           padding: const EdgeInsets.all(20),
-                          child: needsTeam
-                              ? _buildTeamForm()
-                              : _buildAuthForm(),
+                          child: oauthPending
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 28),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: AppColors.obsidian,
+                                      ),
+                                      SizedBox(height: 14),
+                                      Text(
+                                        'Completing Google sign-in...',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: AppColors.inkSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : needsTeam
+                                  ? _buildTeamForm()
+                                  : _buildAuthForm(),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  TextButton.icon(
-                    onPressed: () {
-                      setState(() => _showServerConfig = !_showServerConfig);
-                    },
-                    icon: const Icon(
-                      Icons.dns_outlined,
-                      size: 14,
-                      color: AppColors.inkMuted,
-                    ),
-                    label: Text(
-                      _showServerConfig ? 'Hide API Server URL' : 'Configure API Server URL',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.inkMuted,
-                      ),
                     ),
                   ),
                 ],
@@ -327,25 +317,6 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          if (_showServerConfig) ...[
-            const Text(
-              'FastAPI Base URL',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.inkPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextFormField(
-              controller: _apiUrlCtrl,
-              style: AppTheme.mono(fontSize: 12),
-              decoration: const InputDecoration(
-                hintText: 'http://192.168.1.10:8000/api/v1',
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
           const Text(
             'Work Email',
             style: TextStyle(

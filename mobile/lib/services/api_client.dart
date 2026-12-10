@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/models.dart';
 
@@ -23,32 +22,24 @@ class AuthResult {
 
 class ApiClient {
   static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const String _prodBaseUrl =
+      'https://traceline-incident-response-and-rag.onrender.com/api/v1';
   static const Duration _requestTimeout = Duration(seconds: 65);
 
   final http.Client _http;
   String? _token;
-  String _baseUrl;
+  final String _baseUrl;
 
   ApiClient({http.Client? httpClient, String? baseUrl})
       : _http = httpClient ?? http.Client(),
-        _baseUrl = baseUrl ?? _defaultBaseUrl();
+        _baseUrl = (baseUrl ?? _defaultBaseUrl()).trim().replaceAll(RegExp(r'/+$'), '');
 
   static String _defaultBaseUrl() {
     if (_envBaseUrl.isNotEmpty) return _envBaseUrl;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8000/api/v1';
-    }
-    return 'http://localhost:8000/api/v1';
+    return _prodBaseUrl;
   }
 
   String get baseUrl => _baseUrl;
-
-  void setBaseUrl(String url) {
-    final trimmed = url.trim().replaceAll(RegExp(r'/+$'), '');
-    if (trimmed.isNotEmpty) {
-      _baseUrl = trimmed;
-    }
-  }
 
   void setToken(String? token) {
     _token = token;
