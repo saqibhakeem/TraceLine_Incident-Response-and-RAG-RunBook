@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { User, Session } from "@supabase/supabase-js";
-import { supabase } from "../lib/supabase";
-import { api } from "../lib/api";
+import { isSupabaseConfigured, supabase } from "../lib/supabase";
+import { api, apiBaseUrl } from "../lib/api";
 import { TeamMeResponse } from "../types";
 
 interface AuthContextType {
@@ -59,13 +59,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    // Check Supabase session only if configured
-    const isConfiguredSupabase =
-      import.meta.env.VITE_SUPABASE_URL &&
-      !import.meta.env.VITE_SUPABASE_URL.includes("your-project-ref") &&
-      !import.meta.env.VITE_SUPABASE_URL.includes("placeholder");
-
-    if (isConfiguredSupabase) {
+    if (isSupabaseConfigured) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         setSession(session);
         setUser(session?.user ?? null);
@@ -97,7 +91,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (status && status < 500 && status !== 404) {
         throw backendErr;
       }
-      // 2. Fall back to Supabase auth if backend route is unavailable
+      if (!isSupabaseConfigured) {
+        throw new Error(
+          backendErr.response?.data?.detail ||
+            `Cannot reach TraceLine API (${apiBaseUrl}). Verify VITE_API_BASE_URL or ensure backend is running.`
+        );
+      }
+      // 2. Fall back to Supabase auth if configured and backend route is unavailable
       const { error, data } = await supabase.auth.signInWithPassword({ email: emailClean, password: pass });
       if (error) throw error;
       if (data.session) {
@@ -126,7 +126,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (status && status < 500 && status !== 404) {
         throw backendErr;
       }
-      // 2. Fall back to Supabase auth if backend route is unavailable
+      if (!isSupabaseConfigured) {
+        throw new Error(
+          backendErr.response?.data?.detail ||
+            `Cannot reach TraceLine API (${apiBaseUrl}). Verify VITE_API_BASE_URL or ensure backend is running.`
+        );
+      }
+      // 2. Fall back to Supabase auth if configured and backend route is unavailable
       const { error, data } = await supabase.auth.signUp({ email: emailClean, password: pass });
       if (error) throw error;
       if (data.session) {
