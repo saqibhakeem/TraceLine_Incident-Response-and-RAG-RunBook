@@ -6,7 +6,7 @@ Multi-tenant SaaS for Incident Response, Grounded Runbook RAG, and Automated Pos
 
 ## Live Deployment & Demo Links
 
-- **Live Web App:** `[Live Web App URL]`
+- **Live Web App:** https://traceline-rose.vercel.app/
 - **Live API Health:** https://traceline-incident-response-and-rag.onrender.com/api/v1/health
 - **Demo Video:** `[Demo Video Link]`
 
