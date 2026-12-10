@@ -114,7 +114,7 @@ async def list_incidents(
 ) -> List[IncidentSummary]:
     query = (
         client.table("incidents")
-        .select("id, title, severity, status, service_name, detected_at, resolved_at")
+        .select("id, title, severity, status, service_name, detected_at, resolved_at, mttr_minutes, sla_breached")
         .eq("team_id", tenant.team_id)
     )
 
@@ -133,6 +133,8 @@ async def list_incidents(
             service_name=i.get("service_name", "general"),
             detected_at=i["detected_at"],
             resolved_at=i.get("resolved_at"),
+            mttr_minutes=i.get("mttr_minutes"),
+            sla_breached=i.get("sla_breached"),
         )
         for i in incidents
     ]

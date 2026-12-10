@@ -15,6 +15,8 @@ class IncidentSummary(BaseModel):
     service_name: str
     detected_at: str
     resolved_at: Optional[str] = None
+    mttr_minutes: Optional[float] = None
+    sla_breached: Optional[bool] = None
 
 
 class Citation(BaseModel):

@@ -87,6 +87,8 @@ export interface IncidentSummary {
   service_name: string;
   detected_at: string;
   resolved_at?: string | null;
+  mttr_minutes?: number | null;
+  sla_breached?: boolean | null;
 }
 
 export interface IncidentEvent {

@@ -44,6 +44,12 @@ export const IncidentsArchive: React.FC = () => {
   const totalCount = incidents.length;
   const openCount = incidents.filter((i) => i.status === "OPEN").length;
   const resolvedList = incidents.filter((i) => i.status === "RESOLVED");
+  const slaMeasured = resolvedList.filter((i) => i.sla_breached !== null && i.sla_breached !== undefined);
+  const slaPassedCount = slaMeasured.filter((i) => i.sla_breached === false).length;
+  const slaComplianceLabel =
+    slaMeasured.length === 0
+      ? "--"
+      : `${Math.round((slaPassedCount / slaMeasured.length) * 100)}%`;
 
   const handleRowClick = async (inc: IncidentSummary) => {
     if (inc.status === "OPEN") {
@@ -115,7 +121,7 @@ export const IncidentsArchive: React.FC = () => {
         <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
           <span className="text-xs font-medium text-[#64748B]">SLA Compliance</span>
           <div className="text-2xl font-semibold font-mono text-[#0F172A]">
-            100%
+            {slaComplianceLabel}
           </div>
         </div>
       </div>
