@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
 
@@ -8,7 +10,11 @@ class AuthController extends ChangeNotifier {
   static const _emailKey = 'traceline_user_email';
   static const _apiUrlKey = 'traceline_api_base_url';
 
+  static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+  static const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+
   final ApiClient api;
+  StreamSubscription<AuthState>? _authSub;
 
   String? _token;
   String? _userEmail;
@@ -24,6 +30,8 @@ class AuthController extends ChangeNotifier {
 
   AuthController({ApiClient? apiClient}) : api = apiClient ?? ApiClient();
 
+  bool get isSupabaseConfigured =>
+      _supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty;
   bool get isAuthenticated => _token != null && _token!.isNotEmpty;
   bool get initializing => _initializing;
   bool get needsTeam => _needsTeam;
@@ -44,8 +52,40 @@ class AuthController extends ChangeNotifier {
         api.setBaseUrl(savedUrl);
       }
 
+      if (isSupabaseConfigured) {
+        _authSub = Supabase.instance.client.auth.onAuthStateChange.listen(
+          (authState) async {
+            final session = authState.session;
+            if ((authState.event == AuthChangeEvent.signedIn ||
+                    authState.event == AuthChangeEvent.tokenRefreshed) &&
+                session != null) {
+              await _saveSession(
+                AuthResult(
+                  accessToken: session.accessToken,
+                  email: session.user.email ?? '',
+                ),
+              );
+              await refreshTeam();
+            }
+          },
+        );
+      }
+
       _token = prefs.getString(_tokenKey);
       _userEmail = prefs.getString(_emailKey);
+
+      if ((_token == null || _token!.isEmpty) && isSupabaseConfigured) {
+        final session = Supabase.instance.client.auth.currentSession;
+        if (session != null) {
+          await _saveSession(
+            AuthResult(
+              accessToken: session.accessToken,
+              email: session.user.email ?? '',
+            ),
+          );
+        }
+      }
+
       api.setToken(_token);
 
       if (_token != null && _token!.isNotEmpty) {
@@ -55,6 +95,12 @@ class AuthController extends ChangeNotifier {
       _initializing = false;
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
   }
 
   Future<void> updateApiBaseUrl(String url) async {
@@ -84,6 +130,19 @@ class AuthController extends ChangeNotifier {
     final result = await api.signUp(email, password);
     await _saveSession(result);
     await refreshTeam();
+  }
+
+  Future<void> signInWithGoogle() async {
+    if (!isSupabaseConfigured) {
+      throw const ApiException(
+        400,
+        'Google sign-in is not configured in this build. Pass SUPABASE_URL and SUPABASE_ANON_KEY via --dart-define.',
+      );
+    }
+    await Supabase.instance.client.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: 'io.supabase.traceline://login-callback/',
+    );
   }
 
   Future<void> createTeam(String name) async {
@@ -162,6 +221,11 @@ class AuthController extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_emailKey);
+    if (isSupabaseConfigured) {
+      try {
+        await Supabase.instance.client.auth.signOut();
+      } catch (_) {}
+    }
     _token = null;
     _userEmail = null;
     _activeTeam = null;

@@ -7,9 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from supabase import Client
 
+from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.database import create_ephemeral_auth_client, get_supabase_client
 from app.core.rate_limit import rate_limit_by_ip
+from app.schemas.auth import AuthenticatedUser
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -139,3 +141,10 @@ async def signin(payload: AuthRequest, client: Client = Depends(get_supabase_cli
         access_token=token,
         user={"id": record["user_id"], "email": email_clean},
     )
+
+
+@router.get("/me", response_model=AuthenticatedUser, status_code=status.HTTP_200_OK)
+async def get_auth_me(
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> AuthenticatedUser:
+    return user

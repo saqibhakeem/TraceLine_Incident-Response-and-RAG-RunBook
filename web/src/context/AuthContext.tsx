@@ -12,6 +12,7 @@ interface AuthContextType {
   needsTeam: boolean;
   signIn: (email: string, pass: string) => Promise<void>;
   signUp: (email: string, pass: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
   createTeam: (name: string) => Promise<void>;
   joinTeam: (inviteCode: string) => Promise<void>;
@@ -82,6 +83,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const localToken = localStorage.getItem("traceline_token");
     const localUser = localStorage.getItem("traceline_user");
 
+    let authSubscription: { unsubscribe: () => void } | null = null;
+
+    if (isSupabaseConfigured) {
+      const { data } = supabase.auth.onAuthStateChange((event, nextSession) => {
+        if (!mounted) return;
+        if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && nextSession?.access_token) {
+          localStorage.setItem("traceline_token", nextSession.access_token);
+          if (nextSession.user?.email) {
+            localStorage.setItem("traceline_user", nextSession.user.email);
+          }
+          updateSession(nextSession);
+          setUser(nextSession.user ?? null);
+          refreshTeamStats().finally(() => {
+            if (mounted) setLoading(false);
+          });
+        } else if (event === "SIGNED_OUT") {
+          updateSession(null);
+        }
+      });
+      authSubscription = data.subscription;
+    }
+
     if (localToken && localUser) {
       setUser({ id: "local-user", email: localUser } as User);
       refreshTeamStats().finally(() => {
@@ -89,6 +112,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return () => {
         mounted = false;
+        authSubscription?.unsubscribe();
       };
     }
 
@@ -99,7 +123,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!mounted) return;
           updateSession(activeSession);
           setUser(activeSession?.user ?? null);
-          if (activeSession) {
+          if (activeSession?.access_token) {
+            localStorage.setItem("traceline_token", activeSession.access_token);
+            if (activeSession.user?.email) {
+              localStorage.setItem("traceline_user", activeSession.user.email);
+            }
             refreshTeamStats().finally(() => {
               if (mounted) setLoading(false);
             });
@@ -116,8 +144,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       mounted = false;
+      authSubscription?.unsubscribe();
     };
   }, [refreshTeamStats, updateSession]);
+
+  const signInWithGoogle = async () => {
+    if (!isSupabaseConfigured) {
+      throw new Error(
+        "Google sign-in requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY."
+      );
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/`,
+      },
+    });
+    if (error) throw error;
+  };
 
   const signIn = async (email: string, pass: string) => {
     const emailClean = email.trim().toLowerCase();
@@ -221,6 +265,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         needsTeam,
         signIn,
         signUp,
+        signInWithGoogle,
         signOut,
         createTeam,
         joinTeam,

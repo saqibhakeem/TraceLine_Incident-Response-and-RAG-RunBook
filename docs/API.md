@@ -16,6 +16,10 @@ Authenticate an existing engineering user.
 - **Request:** `{"email": "oncall@acme.dev", "password": "Password123!"}`
 - **Response `200`:** `{"access_token": "<jwt>", "token_type": "bearer", "user": {"id": "uuid", "email": "oncall@acme.dev"}}`
 
+### `GET /auth/me`
+Verify the current session (including Supabase Auth Google OAuth HS256 JWTs containing `aud: "authenticated"`, `sub`, `email`, and `user_metadata`) and hydrate user profile state.
+- **Response `200`:** `{"user_id": "uuid", "email": "oncall@acme.dev", "display_name": "Jane Doe"}`
+
 ---
 
 ## 1. Health & Workspace

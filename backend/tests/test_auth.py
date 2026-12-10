@@ -67,3 +67,41 @@ async def test_dev_jwt_rejected_when_supabase_secret_configured(monkeypatch):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         res = await ac.get("/api/v1/teams/me", headers={"Authorization": f"Bearer {forged_token}"})
         assert res.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_supabase_oauth_jwt_authenticates_me_and_teams(monkeypatch):
+    oauth_secret = "supabase-oauth-jwt-secret-minimum-32-chars"
+    monkeypatch.setattr(settings, "SUPABASE_JWT_SECRET", oauth_secret)
+    oauth_user_id = str(uuid.uuid4())
+    oauth_email = f"oauth-{uuid.uuid4().hex[:8]}@gmail.com"
+    oauth_token = jwt.encode(
+        {
+            "sub": oauth_user_id,
+            "email": oauth_email,
+            "aud": "authenticated",
+            "user_metadata": {"full_name": "Jane OAuth"},
+            "exp": int(time.time()) + 3600,
+        },
+        oauth_secret,
+        algorithm="HS256",
+    )
+    headers = {"Authorization": f"Bearer {oauth_token}"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        res_me = await ac.get("/api/v1/auth/me", headers=headers)
+        assert res_me.status_code == 200
+        profile = res_me.json()
+        assert profile["user_id"] == oauth_user_id
+        assert profile["email"] == oauth_email
+        assert profile["display_name"] == "Jane OAuth"
+
+        res_no_team = await ac.get("/api/v1/teams/me", headers=headers)
+        assert res_no_team.status_code == 403
+
+        res_create = await ac.post("/api/v1/teams", json={"name": "OAuth SRE"}, headers=headers)
+        assert res_create.status_code == 201
+
+        res_team = await ac.get("/api/v1/teams/me", headers=headers)
+        assert res_team.status_code == 200
+        assert res_team.json()["team_name"] == "OAuth SRE"

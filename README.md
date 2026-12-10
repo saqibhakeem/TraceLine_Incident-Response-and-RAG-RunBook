@@ -88,13 +88,14 @@ npm run dev
 ```powershell
 cd mobile
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://<YOUR_LAN_IP>:8000/api/v1
+flutter run --dart-define=API_BASE_URL=http://<YOUR_LAN_IP>:8000/api/v1 --dart-define=SUPABASE_URL=<YOUR_SUPABASE_URL> --dart-define=SUPABASE_ANON_KEY=<YOUR_SUPABASE_ANON_KEY>
 ```
 **Release Android APK:**
 ```powershell
 cd mobile
-flutter build apk --release --dart-define=API_BASE_URL=<LIVE_BACKEND_URL>/api/v1
+flutter build apk --release --dart-define=API_BASE_URL=<LIVE_BACKEND_URL>/api/v1 --dart-define=SUPABASE_URL=<YOUR_SUPABASE_URL> --dart-define=SUPABASE_ANON_KEY=<YOUR_SUPABASE_ANON_KEY>
 ```
+Note: `SUPABASE_URL` and `SUPABASE_ANON_KEY` enable "Continue with Google" OAuth via `supabase_flutter` (`io.supabase.traceline://login-callback/`). Email/password sign-in works without them.
 
 ### 5. Verification & Evals
 ```powershell

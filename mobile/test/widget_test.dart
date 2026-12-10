@@ -87,6 +87,7 @@ void main() {
     expect(find.text('TraceLine'), findsOneWidget);
     expect(find.text('Sign In'), findsNWidgets(2));
     expect(find.text('Sign Up'), findsOneWidget);
+    expect(find.text('Continue with Google'), findsOneWidget);
   });
 
   testWidgets('SeverityBadge and MitigationStepCard render citation and command', (tester) async {

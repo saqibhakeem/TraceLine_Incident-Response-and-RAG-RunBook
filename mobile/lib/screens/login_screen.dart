@@ -64,6 +64,24 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _submitGoogle() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      if (_showServerConfig) {
+        await widget.controller.updateApiBaseUrl(_apiUrlCtrl.text);
+      }
+      await widget.controller.signInWithGoogle();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   Future<void> _submitTeam() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
@@ -285,6 +303,30 @@ class _LoginScreenState extends State<LoginScreen> {
             }),
           ),
           const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _loading ? null : _submitGoogle,
+            icon: const Icon(
+              Icons.g_mobiledata,
+              size: 22,
+              color: AppColors.inkPrimary,
+            ),
+            label: const Text('Continue with Google'),
+          ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(child: Divider(color: AppColors.border, height: 1)),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  'or continue with email',
+                  style: TextStyle(fontSize: 11, color: AppColors.inkMuted),
+                ),
+              ),
+              Expanded(child: Divider(color: AppColors.border, height: 1)),
+            ],
+          ),
+          const SizedBox(height: 14),
           if (_showServerConfig) ...[
             const Text(
               'FastAPI Base URL',
