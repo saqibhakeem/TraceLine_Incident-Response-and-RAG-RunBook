@@ -21,16 +21,49 @@ class TeamStats {
   }
 }
 
+class TeamMember {
+  final String userId;
+  final String email;
+  final String displayName;
+  final String role;
+  final bool isCurrentUser;
+  final String joinedAt;
+
+  const TeamMember({
+    required this.userId,
+    required this.email,
+    required this.displayName,
+    required this.role,
+    required this.isCurrentUser,
+    required this.joinedAt,
+  });
+
+  factory TeamMember.fromJson(Map<String, dynamic> json) {
+    return TeamMember(
+      userId: json['user_id']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      displayName: json['display_name']?.toString() ?? '',
+      role: json['role']?.toString() ?? 'member',
+      isCurrentUser: json['is_current_user'] as bool? ?? false,
+      joinedAt: json['joined_at']?.toString() ?? '',
+    );
+  }
+}
+
 class TeamInfo {
   final String teamId;
   final String teamName;
   final String inviteCode;
+  final int memberCount;
+  final String? leaderEmail;
   final TeamStats stats;
 
   const TeamInfo({
     required this.teamId,
     required this.teamName,
     required this.inviteCode,
+    this.memberCount = 1,
+    this.leaderEmail,
     required this.stats,
   });
 
@@ -39,6 +72,8 @@ class TeamInfo {
       teamId: json['team_id']?.toString() ?? '',
       teamName: json['team_name']?.toString() ?? '',
       inviteCode: json['invite_code']?.toString() ?? '',
+      memberCount: (json['member_count'] as num?)?.toInt() ?? 1,
+      leaderEmail: json['leader_email']?.toString(),
       stats: TeamStats.fromJson(
         (json['stats'] as Map<String, dynamic>?) ?? const {},
       ),

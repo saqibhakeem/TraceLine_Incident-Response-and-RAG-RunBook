@@ -5,10 +5,21 @@ export interface TeamStats {
   avg_mttr_minutes: number;
 }
 
+export interface TeamMember {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: "leader" | "member";
+  is_current_user: boolean;
+  joined_at: string;
+}
+
 export interface TeamMeResponse {
   team_id: string;
   team_name: string;
   invite_code: string;
+  member_count?: number;
+  leader_email?: string | null;
   stats: TeamStats;
 }
 

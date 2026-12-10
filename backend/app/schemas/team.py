@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic import BaseModel, Field
 
 
@@ -29,8 +30,19 @@ class TeamStats(BaseModel):
     avg_mttr_minutes: float = 0.0
 
 
+class TeamMemberResponse(BaseModel):
+    user_id: str
+    email: str
+    display_name: str
+    role: str
+    is_current_user: bool
+    joined_at: str
+
+
 class TeamMeResponse(BaseModel):
     team_id: str
     team_name: str
     invite_code: str
+    member_count: int = 1
+    leader_email: Optional[str] = None
     stats: TeamStats

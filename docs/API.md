@@ -33,13 +33,15 @@ Join an existing team via invite code.
 - **Response `200`:** `{"team_id": "uuid", "name": "Core Payments SRE", "role": "member"}`
 
 ### `GET /teams/me`
-Get current user's active team, members count, and summary metrics.
+Get current user's active team, member count, leader email, and summary metrics.
 - **Response `200`:**
   ```json
   {
     "team_id": "uuid",
     "team_name": "Core Payments SRE",
     "invite_code": "PAY-8492",
+    "member_count": 3,
+    "leader_email": "leader@acme.dev",
     "stats": {
       "services_count": 4,
       "documents_count": 9,
@@ -48,6 +50,26 @@ Get current user's active team, members count, and summary metrics.
     }
   }
   ```
+
+### `GET /teams/me/members`
+List all members belonging to the authenticated user's active `team_id`, sorted with the team leader first followed by members ordered by `joined_at`.
+- **Response `200`:**
+  ```json
+  [
+    {
+      "user_id": "uuid",
+      "email": "leader@acme.dev",
+      "display_name": "Leader",
+      "role": "leader",
+      "is_current_user": true,
+      "joined_at": "2026-12-01T10:00:00Z"
+    }
+  ]
+  ```
+
+### `DELETE /teams/me/members/{target_user_id}`
+Remove a member from the active team. Only the team leader (`role == "leader"`) can remove another member (`403` for non-leaders, `400` if attempting to remove self).
+- **Response `200`:** `{"status": "removed", "user_id": "uuid"}`
 
 ---
 

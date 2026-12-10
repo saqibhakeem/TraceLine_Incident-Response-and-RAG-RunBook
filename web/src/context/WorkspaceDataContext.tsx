@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "./AuthContext";
-import { Service, DocumentItem, IncidentSummary } from "../types";
+import { Service, DocumentItem, IncidentSummary, TeamMember } from "../types";
 
 export type IncidentFilter = "ALL" | "OPEN" | "RESOLVED";
 
@@ -12,6 +12,12 @@ interface WorkspaceDataContextType {
   hasLoadedKnowledge: boolean;
   refreshKnowledge: (force?: boolean) => Promise<void>;
   removeDocumentFromCache: (id: string) => void;
+
+  members: TeamMember[];
+  membersLoading: boolean;
+  hasLoadedMembers: boolean;
+  refreshMembers: (force?: boolean) => Promise<void>;
+  removeMemberFromCache: (userId: string) => void;
 
   getIncidents: (filter: IncidentFilter) => IncidentSummary[];
   incidentsLoading: boolean;
@@ -36,6 +42,11 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
   const [incidentsLoading, setIncidentsLoading] = useState(false);
   const incidentsByFilterRef = useRef<Partial<Record<IncidentFilter, IncidentSummary[]>>>({});
 
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [hasLoadedMembers, setHasLoadedMembers] = useState(false);
+  const hasLoadedMembersRef = useRef(false);
+
   useEffect(() => {
     setServices([]);
     setDocuments([]);
@@ -43,6 +54,9 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
     hasLoadedKnowledgeRef.current = false;
     setIncidentsByFilter({});
     incidentsByFilterRef.current = {};
+    setMembers([]);
+    setHasLoadedMembers(false);
+    hasLoadedMembersRef.current = false;
   }, [teamId]);
 
   const refreshKnowledge = useCallback(
@@ -75,6 +89,33 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const removeDocumentFromCache = useCallback((id: string) => {
     setDocuments((prev) => prev.filter((d) => d.id !== id));
+  }, []);
+
+  const refreshMembers = useCallback(
+    async (force = false) => {
+      if (!teamId) return;
+      const alreadyLoaded = hasLoadedMembersRef.current;
+      if (alreadyLoaded && !force) return;
+
+      if (!alreadyLoaded) {
+        setMembersLoading(true);
+      }
+      try {
+        const res = await api.get<TeamMember[]>("/teams/me/members");
+        setMembers(res.data);
+        setHasLoadedMembers(true);
+        hasLoadedMembersRef.current = true;
+      } catch (err) {
+        console.error("Failed to fetch team members", err);
+      } finally {
+        setMembersLoading(false);
+      }
+    },
+    [teamId]
+  );
+
+  const removeMemberFromCache = useCallback((userId: string) => {
+    setMembers((prev) => prev.filter((m) => m.user_id !== userId));
   }, []);
 
   const refreshIncidents = useCallback(
@@ -124,6 +165,11 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
         hasLoadedKnowledge,
         refreshKnowledge,
         removeDocumentFromCache,
+        members,
+        membersLoading,
+        hasLoadedMembers,
+        refreshMembers,
+        removeMemberFromCache,
         getIncidents,
         incidentsLoading,
         hasLoadedIncidents,

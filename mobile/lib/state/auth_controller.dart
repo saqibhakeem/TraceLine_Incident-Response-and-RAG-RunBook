@@ -18,6 +18,7 @@ class AuthController extends ChangeNotifier {
 
   List<ServiceModel> _services = [];
   List<IncidentSummary> _incidents = [];
+  List<TeamMember> _members = [];
   bool _incidentsLoading = false;
   bool _hasLoadedIncidents = false;
 
@@ -30,6 +31,7 @@ class AuthController extends ChangeNotifier {
   TeamInfo? get activeTeam => _activeTeam;
   List<ServiceModel> get services => _services;
   List<IncidentSummary> get incidents => _incidents;
+  List<TeamMember> get members => _members;
   bool get incidentsLoading => _incidentsLoading;
   bool get hasLoadedIncidents => _hasLoadedIncidents;
   String get apiBaseUrl => api.baseUrl;
@@ -102,6 +104,7 @@ class AuthController extends ChangeNotifier {
       await Future.wait([
         refreshServices(),
         refreshIncidents(force: true),
+        refreshMembers(),
       ]);
     } on ApiException catch (e) {
       if (e.statusCode == 403) {
@@ -118,6 +121,14 @@ class AuthController extends ChangeNotifier {
     if (_activeTeam == null) return;
     try {
       _services = await api.getServices();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> refreshMembers() async {
+    if (_activeTeam == null) return;
+    try {
+      _members = await api.getTeamMembers();
       notifyListeners();
     } catch (_) {}
   }
@@ -157,6 +168,7 @@ class AuthController extends ChangeNotifier {
     _needsTeam = false;
     _services = [];
     _incidents = [];
+    _members = [];
     _hasLoadedIncidents = false;
     api.setToken(null);
     notifyListeners();

@@ -135,6 +135,19 @@ class ApiClient {
     return TeamInfo.fromJson(data);
   }
 
+  Future<List<TeamMember>> getTeamMembers() async {
+    final data = await _request(
+      () => _http.get(
+        Uri.parse('$_baseUrl/teams/me/members'),
+        headers: _headers(),
+      ),
+    ) as List<dynamic>;
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(TeamMember.fromJson)
+        .toList();
+  }
+
   Future<void> createTeam(String name) async {
     await _request(
       () => _http.post(
