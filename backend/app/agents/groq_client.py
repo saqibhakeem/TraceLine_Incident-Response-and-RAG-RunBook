@@ -29,7 +29,7 @@ async def execute_groq_completion(
     tools: Optional[List[Dict[str, Any]]] = None,
     response_format: Optional[Dict[str, Any]] = None,
     temperature: float = 0.1,
-    max_tokens: int = 1500,
+    max_tokens: int = 2048,
 ) -> Any:
     # Groq rejects combining tool definitions with JSON mode
     actual_tools = tools if tools else None

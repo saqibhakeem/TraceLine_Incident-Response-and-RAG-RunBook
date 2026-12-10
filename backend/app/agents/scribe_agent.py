@@ -70,7 +70,7 @@ Generate a clear, professional SRE post-mortem in Markdown format."""
                 {"role": "user", "content": prompt_content},
             ],
             model=settings.GROQ_REASONING_MODEL,
-            max_tokens=1000,
+            max_tokens=3000,
         )
         postmortem_md = completion.choices[0].message.content or ""
     except Exception:
