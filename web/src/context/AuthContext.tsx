@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { User, Session } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import { api, apiBaseUrl } from "../lib/api";
@@ -27,59 +27,101 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [needsTeam, setNeedsTeam] = useState(false);
 
+  const sessionRef = useRef<Session | null>(null);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+
+  const updateSession = useCallback((nextSession: Session | null) => {
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+  }, []);
+
   const refreshTeamStats = useCallback(async () => {
     const token = localStorage.getItem("traceline_token");
-    if (!token && !session) {
+    if (!token && !sessionRef.current) {
       setActiveTeam(null);
       setNeedsTeam(false);
       return;
     }
 
-    try {
-      const res = await api.get<TeamMeResponse>("/teams/me");
-      setActiveTeam(res.data);
-      setNeedsTeam(false);
-    } catch (err: any) {
-      if (err.response?.status === 403) {
-        setActiveTeam(null);
-        setNeedsTeam(true);
-      } else {
-        console.error("Failed to load active team stats", err);
-      }
+    if (inFlightRef.current) {
+      return inFlightRef.current;
     }
-  }, [session]);
+
+    const task = (async () => {
+      try {
+        const res = await api.get<TeamMeResponse>("/teams/me");
+        setActiveTeam(res.data);
+        setNeedsTeam(false);
+      } catch (err: any) {
+        const status = err.response?.status;
+        if (status === 403) {
+          setActiveTeam(null);
+          setNeedsTeam(true);
+        } else if (status === 401) {
+          localStorage.removeItem("traceline_token");
+          localStorage.removeItem("traceline_user");
+          sessionRef.current = null;
+          setSession(null);
+          setUser(null);
+          setActiveTeam(null);
+          setNeedsTeam(false);
+        } else {
+          console.error("Failed to load active team stats", err);
+        }
+      } finally {
+        inFlightRef.current = null;
+      }
+    })();
+
+    inFlightRef.current = task;
+    return task;
+  }, []);
 
   useEffect(() => {
+    let mounted = true;
     const localToken = localStorage.getItem("traceline_token");
     const localUser = localStorage.getItem("traceline_user");
 
     if (localToken && localUser) {
       setUser({ id: "local-user", email: localUser } as User);
-      refreshTeamStats().finally(() => setLoading(false));
-      return;
+      refreshTeamStats().finally(() => {
+        if (mounted) setLoading(false);
+      });
+      return () => {
+        mounted = false;
+      };
     }
 
     if (isSupabaseConfigured) {
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (session) {
-          refreshTeamStats().finally(() => setLoading(false));
-        } else {
-          setLoading(false);
-        }
-      }).catch(() => {
-        setLoading(false);
-      });
+      supabase.auth
+        .getSession()
+        .then(({ data: { session: activeSession } }) => {
+          if (!mounted) return;
+          updateSession(activeSession);
+          setUser(activeSession?.user ?? null);
+          if (activeSession) {
+            refreshTeamStats().finally(() => {
+              if (mounted) setLoading(false);
+            });
+          } else {
+            setLoading(false);
+          }
+        })
+        .catch(() => {
+          if (mounted) setLoading(false);
+        });
     } else {
       setLoading(false);
     }
-  }, [refreshTeamStats]);
+
+    return () => {
+      mounted = false;
+    };
+  }, [refreshTeamStats, updateSession]);
 
   const signIn = async (email: string, pass: string) => {
     const emailClean = email.trim().toLowerCase();
     try {
-      // 1. Try backend auth route
       const res = await api.post("/auth/signin", { email: emailClean, password: pass });
       const { access_token, user: u } = res.data;
       localStorage.setItem("traceline_token", access_token);
@@ -97,11 +139,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             `Cannot reach TraceLine API (${apiBaseUrl}). Verify VITE_API_BASE_URL or ensure backend is running.`
         );
       }
-      // 2. Fall back to Supabase auth if configured and backend route is unavailable
       const { error, data } = await supabase.auth.signInWithPassword({ email: emailClean, password: pass });
       if (error) throw error;
       if (data.session) {
-        setSession(data.session);
+        updateSession(data.session);
         if (data.user) {
           setUser(data.user);
           localStorage.setItem("traceline_user", data.user.email || emailClean);
@@ -114,7 +155,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signUp = async (email: string, pass: string) => {
     const emailClean = email.trim().toLowerCase();
     try {
-      // 1. Try backend auth route
       const res = await api.post("/auth/signup", { email: emailClean, password: pass });
       const { access_token, user: u } = res.data;
       localStorage.setItem("traceline_token", access_token);
@@ -132,11 +172,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             `Cannot reach TraceLine API (${apiBaseUrl}). Verify VITE_API_BASE_URL or ensure backend is running.`
         );
       }
-      // 2. Fall back to Supabase auth if configured and backend route is unavailable
       const { error, data } = await supabase.auth.signUp({ email: emailClean, password: pass });
       if (error) throw error;
       if (data.session) {
-        setSession(data.session);
+        updateSession(data.session);
         if (data.user) {
           setUser(data.user);
           localStorage.setItem("traceline_user", data.user.email || emailClean);
@@ -149,11 +188,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     localStorage.removeItem("traceline_token");
     localStorage.removeItem("traceline_user");
-    try {
-      await supabase.auth.signOut();
-    } catch {}
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Ignore signOut error
+      }
+    }
+    updateSession(null);
     setUser(null);
-    setSession(null);
     setActiveTeam(null);
     setNeedsTeam(false);
   };
