@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api } from "../lib/api";
+import { api, formatApiError } from "../lib/api";
 import { supabase } from "../lib/supabase";
 import { downloadPostmortemMarkdown, downloadPostmortemPdf } from "../lib/exportPostmortem";
 import { useAuth } from "../context/AuthContext";
@@ -88,6 +88,7 @@ export const WarRoom: React.FC = () => {
   const [rootCauseInput, setRootCauseInput] = useState("");
   const [resolutionStepsInput, setResolutionStepsInput] = useState("");
   const [resolveLoading, setResolveLoading] = useState(false);
+  const [resolveError, setResolveError] = useState<string | null>(null);
   const [resolveResult, setResolveResult] = useState<ResolveResponse | null>(null);
 
   useEffect(() => {
@@ -216,11 +217,9 @@ export const WarRoom: React.FC = () => {
       invalidateIncidents();
       await refreshTeamStats();
     } catch (err: any) {
-      const detail =
-        err.response?.data?.detail ||
-        err.message ||
-        "Triage execution failed. Check backend server logs.";
-      setErrorMsg(detail);
+      setErrorMsg(
+        formatApiError(err, "Triage execution failed. Check backend server logs.")
+      );
     } finally {
       setTriageLoading(false);
     }
@@ -251,9 +250,7 @@ export const WarRoom: React.FC = () => {
       );
       setEventNote("");
     } catch (err: any) {
-      alert(
-        "Failed to post note: " + (err.response?.data?.detail || err.message)
-      );
+      alert("Failed to post note: " + formatApiError(err));
     } finally {
       setEventSubmitting(false);
     }
@@ -263,13 +260,14 @@ export const WarRoom: React.FC = () => {
     e.preventDefault();
     if (!activeIncident) return;
 
+    setResolveError(null);
     setResolveLoading(true);
     try {
       const res = await api.post<ResolveResponse>(
         `/incidents/${activeIncident.id}/resolve`,
         {
-          root_cause: rootCauseInput,
-          resolution_steps: resolutionStepsInput,
+          root_cause: rootCauseInput.trim(),
+          resolution_steps: resolutionStepsInput.trim(),
         }
       );
 
@@ -289,9 +287,7 @@ export const WarRoom: React.FC = () => {
       invalidateIncidents();
       await refreshTeamStats();
     } catch (err: any) {
-      alert(
-        "Resolution failed: " + (err.response?.data?.detail || err.message)
-      );
+      setResolveError(formatApiError(err, "Resolution failed."));
     } finally {
       setResolveLoading(false);
     }
@@ -917,12 +913,18 @@ export const WarRoom: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleResolveIncident} className="space-y-4">
+                {resolveError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {resolveError}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                    Confirmed Root Cause
+                    Confirmed Root Cause (5+ characters)
                   </label>
                   <textarea
                     required
+                    minLength={5}
                     rows={3}
                     placeholder="e.g. Unindexed cron query saturated PostgreSQL connection pool..."
                     value={rootCauseInput}
@@ -933,10 +935,11 @@ export const WarRoom: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                    Remediation Steps Executed
+                    Remediation Steps Executed (5+ characters)
                   </label>
                   <textarea
                     required
+                    minLength={5}
                     rows={3}
                     placeholder="e.g. Terminated idle backend sessions, updated max_connections in PgBouncer."
                     value={resolutionStepsInput}
@@ -957,8 +960,8 @@ export const WarRoom: React.FC = () => {
                     type="submit"
                     disabled={
                       resolveLoading ||
-                      !rootCauseInput.trim() ||
-                      !resolutionStepsInput.trim()
+                      rootCauseInput.trim().length < 5 ||
+                      resolutionStepsInput.trim().length < 5
                     }
                     className="px-4 py-2 rounded-md bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
                   >

@@ -9,7 +9,7 @@ from app.tools.metrics_tools import calculate_sla_and_mttr
 from app.tools.rag_tools import finalize_and_index_postmortem
 
 POSTMORTEM_PROMPT = """You are the Post-Mortem Scribe Agent for TraceLine.
-Your role is to write a comprehensive, blame-free post-mortem in Markdown format based on the incident timeline, triage findings, root cause, and remediation steps.
+Your role is to write a concise, high-signal, blame-free post-mortem in Markdown format (300 to 450 words total) based on the incident timeline, triage findings, root cause, and remediation steps.
 
 Structure the Markdown with:
 # Incident Post-Mortem: <Title>
@@ -70,7 +70,7 @@ Generate a clear, professional SRE post-mortem in Markdown format."""
                 {"role": "user", "content": prompt_content},
             ],
             model=settings.GROQ_REASONING_MODEL,
-            max_tokens=2500,
+            max_tokens=1000,
         )
         postmortem_md = completion.choices[0].message.content or ""
     except Exception:

@@ -1,6 +1,9 @@
 import asyncio
+import os
 from typing import List, Optional
 from fastembed import TextEmbedding
+
+os.environ.setdefault("OMP_NUM_THREADS", "2")
 
 _embedder_instance: Optional["Embedder"] = None
 _embedder_loaded: bool = False
@@ -9,7 +12,8 @@ _embedder_loaded: bool = False
 class Embedder:
     def __init__(self, model_name: str = "BAAI/bge-small-en-v1.5"):
         self.model_name = model_name
-        self._model = TextEmbedding(model_name=model_name)
+        # Cap ONNX threads to prevent thread-contention thrashing on 0.1-0.5 vCPU cloud containers
+        self._model = TextEmbedding(model_name=model_name, threads=2)
 
     def _sync_embed(self, texts: List[str]) -> List[List[float]]:
         embeddings = list(self._model.embed(texts))

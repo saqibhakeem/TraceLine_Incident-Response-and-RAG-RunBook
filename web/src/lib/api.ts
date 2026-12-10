@@ -17,9 +17,29 @@ function resolveApiBaseUrl(): string {
 
 export const apiBaseUrl = resolveApiBaseUrl();
 
+export function formatApiError(err: any, fallback = "Request failed."): string {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === "string" && detail.trim()) {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((item: any) => {
+        const field = Array.isArray(item?.loc) ? item.loc[item.loc.length - 1] : null;
+        const msg = item?.msg || JSON.stringify(item);
+        return field ? `${field}: ${msg}` : msg;
+      })
+      .join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    return JSON.stringify(detail);
+  }
+  return err?.message || fallback;
+}
+
 export const api = axios.create({
   baseURL: apiBaseUrl,
-  timeout: 65000,
+  timeout: 120000,
 });
 
 api.interceptors.request.use(async (config) => {
