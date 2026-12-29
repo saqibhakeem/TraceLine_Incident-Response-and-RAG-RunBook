@@ -205,6 +205,9 @@ void main() {
       await tap(tester, find.text('Triage'));
       await tap(tester, find.text('Postgres connections full'));
       await tap(tester, find.text('Find the fix'));
+      // Closing the live stream needs real time, which the test clock never gives it
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await settle(tester);
       expect(find.text('What to do'), findsOneWidget);
     });
   }
