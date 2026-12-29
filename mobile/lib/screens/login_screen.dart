@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../state/auth_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/shared_widgets.dart';
 
 class LoginScreen extends StatefulWidget {
   final AuthController controller;
@@ -12,201 +13,108 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _emailCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
-  final _teamNameCtrl = TextEditingController();
-  final _inviteCodeCtrl = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _teamName = TextEditingController();
+  final _inviteCode = TextEditingController();
 
-  bool _isSignUp = false;
-  bool _isJoinTeam = false;
-  bool _loading = false;
+  bool _isNew = false;
+  bool _joining = false;
+  bool _hidePassword = true;
+  bool _busy = false;
   String? _error;
 
   @override
   void dispose() {
-    _emailCtrl.dispose();
-    _passwordCtrl.dispose();
-    _teamNameCtrl.dispose();
-    _inviteCodeCtrl.dispose();
+    _email.dispose();
+    _password.dispose();
+    _teamName.dispose();
+    _inviteCode.dispose();
     super.dispose();
   }
 
-  Future<void> _submitAuth() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+  Future<void> _do(Future<void> Function() task) async {
+    FocusScope.of(context).unfocus();
     setState(() {
-      _loading = true;
+      _busy = true;
       _error = null;
     });
-
     try {
-      if (_isSignUp) {
-        await widget.controller.signUp(_emailCtrl.text, _passwordCtrl.text);
-      } else {
-        await widget.controller.signIn(_emailCtrl.text, _passwordCtrl.text);
-      }
+      await task();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _submitGoogle() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    try {
-      await widget.controller.signInWithGoogle();
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+  void _submitAuth() {
+    if (!_form.currentState!.validate()) return;
+    final controller = widget.controller;
+    _do(() => _isNew
+        ? controller.signUp(_email.text, _password.text)
+        : controller.signIn(_email.text, _password.text));
   }
 
-  Future<void> _submitTeam() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    try {
-      if (_isJoinTeam) {
-        await widget.controller.joinTeam(_inviteCodeCtrl.text);
-      } else {
-        await widget.controller.createTeam(_teamNameCtrl.text);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+  void _submitTeam() {
+    if (!_form.currentState!.validate()) return;
+    final controller = widget.controller;
+    _do(() => _joining ? controller.joinTeam(_inviteCode.text) : controller.createTeam(_teamName.text));
   }
 
   @override
   Widget build(BuildContext context) {
-    final needsTeam = widget.controller.isAuthenticated && widget.controller.needsTeam;
-    final oauthPending = widget.controller.oauthPending;
-    final displayError = _error ?? widget.controller.authError;
+    final controller = widget.controller;
+    final choosingTeam = controller.isAuthenticated && controller.needsTeam;
+    final error = _error ?? controller.authError;
 
     return Scaffold(
-      backgroundColor: AppColors.canvas,
+      backgroundColor: context.colors.surface,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
-                          decoration: const BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(color: AppColors.border),
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  color: AppColors.obsidian,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(
-                                  Icons.terminal,
-                                  color: Colors.white,
-                                  size: 20,
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'TraceLine',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.3,
-                                  color: AppColors.inkPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                needsTeam
-                                    ? 'Step 2: Create or join a team workspace'
-                                    : 'Incident response and grounded runbook triage',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.inkMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (displayError != null)
-                          Container(
-                            margin: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppColors.sev1Bg,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: AppColors.sev1Border),
-                            ),
-                            child: Text(
-                              displayError,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.sev1Text,
-                              ),
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: oauthPending
-                              ? const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 28),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                        color: AppColors.obsidian,
-                                      ),
-                                      SizedBox(height: 14),
-                                      Text(
-                                        'Completing Google sign-in...',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: AppColors.inkSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : needsTeam
-                                  ? _buildTeamForm()
-                                  : _buildAuthForm(),
-                        ),
-                      ],
-                    ),
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Form(
+                key: _form,
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Logo(),
+                          const SizedBox(width: 10),
+                          Text('TraceLine', style: context.strong.copyWith(fontSize: 16, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                      const SizedBox(height: 32),
+                      Text(
+                        choosingTeam ? 'Set up your team' : 'Fix the outage with the runbook you already wrote',
+                        style: context.pageTitle,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        choosingTeam
+                            ? 'Runbooks and incidents belong to a team. Start one, or join with a code.'
+                            : 'Paste an error log. Get the steps, each with its source.',
+                        style: context.soft,
+                      ),
+                      const SizedBox(height: 24),
+                      if (error != null) ...[ErrorNote(error), const SizedBox(height: 20)],
+                      if (controller.oauthPending)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 32),
+                          child: Column(children: [Spinner(size: 22), WaitHint()]),
+                        )
+                      else
+                        ...choosingTeam ? _teamFields(context) : _authFields(context),
+                      if (_busy) const WaitHint(),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -215,243 +123,114 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildSegment({
-    required String leftLabel,
-    required String rightLabel,
-    required bool isRightSelected,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.mutedSurface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () => onChanged(false),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: !isRightSelected ? AppColors.surface : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  leftLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: !isRightSelected ? FontWeight.w600 : FontWeight.w500,
-                    color: !isRightSelected ? AppColors.inkPrimary : AppColors.inkMuted,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => onChanged(true),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: isRightSelected ? AppColors.surface : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  rightLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isRightSelected ? FontWeight.w600 : FontWeight.w500,
-                    color: isRightSelected ? AppColors.inkPrimary : AppColors.inkMuted,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  List<Widget> _label(BuildContext context, String text) => [
+        Text(text, style: context.strong.copyWith(fontSize: 14)),
+        const SizedBox(height: 6),
+      ];
 
-  Widget _buildAuthForm() {
-    return Form(
-      key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSegment(
-            leftLabel: 'Sign In',
-            rightLabel: 'Sign Up',
-            isRightSelected: _isSignUp,
-            onChanged: (v) => setState(() {
-              _isSignUp = v;
-              _error = null;
-            }),
-          ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: _loading ? null : _submitGoogle,
-            icon: const Icon(
-              Icons.g_mobiledata,
-              size: 22,
-              color: AppColors.inkPrimary,
-            ),
-            label: const Text('Continue with Google'),
-          ),
-          const SizedBox(height: 14),
-          const Row(
-            children: [
-              Expanded(child: Divider(color: AppColors.border, height: 1)),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  'or continue with email',
-                  style: TextStyle(fontSize: 11, color: AppColors.inkMuted),
-                ),
-              ),
-              Expanded(child: Divider(color: AppColors.border, height: 1)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'Work Email',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.inkPrimary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _emailCtrl,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(hintText: 'oncall@company.dev'),
-            validator: (v) {
-              if (v == null || !v.contains('@')) return 'Enter a valid email';
-              return null;
-            },
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'Password',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.inkPrimary,
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _passwordCtrl,
-            obscureText: true,
-            decoration: const InputDecoration(hintText: '6+ characters'),
-            validator: (v) {
-              if (v == null || v.length < 6) return 'Minimum 6 characters';
-              return null;
-            },
-          ),
-          const SizedBox(height: 18),
-          ElevatedButton(
-            onPressed: _loading ? null : _submitAuth,
-            child: _loading
-                ? const SizedBox(
-                    height: 16,
-                    width: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Text(_isSignUp ? 'Create Account' : 'Sign In'),
-          ),
-        ],
+  List<Widget> _authFields(BuildContext context) {
+    return [
+      OutlinedButton(
+        onPressed: _busy ? null : () => _do(widget.controller.signInWithGoogle),
+        child: const Text('Continue with Google'),
       ),
-    );
-  }
-
-  Widget _buildTeamForm() {
-    return Form(
-      key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildSegment(
-            leftLabel: 'Create Team',
-            rightLabel: 'Join Team',
-            isRightSelected: _isJoinTeam,
-            onChanged: (v) => setState(() {
-              _isJoinTeam = v;
-              _error = null;
-            }),
-          ),
-          const SizedBox(height: 16),
-          if (_isJoinTeam) ...[
-            const Text(
-              'Workspace Invite Code',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.inkPrimary,
-              ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        child: Row(
+          children: [
+            const Expanded(child: Divider()),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text('or with email', style: context.small),
             ),
-            const SizedBox(height: 6),
-            TextFormField(
-              controller: _inviteCodeCtrl,
-              textCapitalization: TextCapitalization.characters,
-              style: AppTheme.mono(fontSize: 13),
-              decoration: const InputDecoration(hintText: 'e.g. PAY-8492'),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Invite code required';
-                return null;
-              },
-            ),
-          ] else ...[
-            const Text(
-              'Team Workspace Name',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: AppColors.inkPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            TextFormField(
-              controller: _teamNameCtrl,
-              decoration: const InputDecoration(hintText: 'e.g. Core Payments SRE'),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return 'Team name required';
-                return null;
-              },
-            ),
+            const Expanded(child: Divider()),
           ],
-          const SizedBox(height: 18),
-          ElevatedButton(
-            onPressed: _loading ? null : _submitTeam,
-            child: _loading
-                ? const SizedBox(
-                    height: 16,
-                    width: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Text(_isJoinTeam ? 'Join Team Workspace' : 'Create Team Workspace'),
-          ),
-          const SizedBox(height: 10),
-          TextButton(
-            onPressed: _loading ? null : () => widget.controller.signOut(),
-            child: const Text(
-              'Sign Out',
-              style: TextStyle(fontSize: 12, color: AppColors.inkMuted),
+        ),
+      ),
+      ..._label(context, 'Email'),
+      TextFormField(
+        controller: _email,
+        keyboardType: TextInputType.emailAddress,
+        textInputAction: TextInputAction.next,
+        autocorrect: false,
+        autofillHints: const [AutofillHints.email],
+        validator: (value) => (value ?? '').contains('@') ? null : 'Enter a valid email',
+      ),
+      const SizedBox(height: 16),
+      ..._label(context, 'Password'),
+      TextFormField(
+        controller: _password,
+        obscureText: _hidePassword,
+        autofillHints: [_isNew ? AutofillHints.newPassword : AutofillHints.password],
+        onFieldSubmitted: (_) => _submitAuth(),
+        validator: (value) => (value ?? '').length < 6 ? 'Use at least 6 characters' : null,
+        decoration: InputDecoration(
+          suffixIcon: IconButton(
+            tooltip: _hidePassword ? 'Show password' : 'Hide password',
+            onPressed: () => setState(() => _hidePassword = !_hidePassword),
+            icon: Icon(
+              _hidePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+              size: 20,
+              color: context.colors.inkFaint,
             ),
           ),
-        ],
+        ),
       ),
-    );
+      const SizedBox(height: 20),
+      _submit(_isNew ? 'Create account' : 'Sign in', _submitAuth),
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: _busy
+            ? null
+            : () => setState(() {
+                  _isNew = !_isNew;
+                  _error = null;
+                }),
+        child: Text(_isNew ? 'I already have an account' : 'Create an account'),
+      ),
+    ];
   }
+
+  List<Widget> _teamFields(BuildContext context) {
+    return [
+      Segmented<bool>(
+        value: _joining,
+        options: const {false: 'Create a team', true: 'Join with a code'},
+        onChanged: (value) => setState(() {
+          _joining = value;
+          _error = null;
+        }),
+      ),
+      const SizedBox(height: 20),
+      if (_joining) ...[
+        ..._label(context, 'Invite code'),
+        TextFormField(
+          key: const ValueKey('invite'),
+          controller: _inviteCode,
+          textCapitalization: TextCapitalization.characters,
+          autocorrect: false,
+          style: AppTheme.mono(fontSize: 16, color: context.colors.ink),
+          decoration: const InputDecoration(hintText: 'PAY-7K2M-Q9XD'),
+          validator: (value) => (value ?? '').trim().isEmpty ? 'Enter the code from your team leader' : null,
+        ),
+      ] else ...[
+        ..._label(context, 'Team name'),
+        TextFormField(
+          key: const ValueKey('team'),
+          controller: _teamName,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: 100,
+          decoration: const InputDecoration(hintText: 'Payments on-call', counterText: ''),
+          validator: (value) => (value ?? '').trim().isEmpty ? 'Give your team a name' : null,
+        ),
+      ],
+      const SizedBox(height: 20),
+      _submit(_joining ? 'Join team' : 'Create team', _submitTeam),
+      const SizedBox(height: 8),
+      TextButton(onPressed: _busy ? null : widget.controller.signOut, child: const Text('Sign out')),
+    ];
+  }
+
+  Widget _submit(String label, VoidCallback onPressed) =>
+      ElevatedButton(onPressed: _busy ? null : onPressed, child: _busy ? const Spinner() : Text(label));
 }

@@ -21,6 +21,7 @@ jobs:
           filters: |
             backend:
               - 'backend/**'
+              - 'sample_data/**'
               - '.github/workflows/ci.yml'
             web:
               - 'web/**'
@@ -45,6 +46,11 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: Install dependencies
         run: pip install -r requirements.txt pytest pytest-asyncio
+      - name: Cache embedding model
+        uses: actions/cache@v4
+        with:
+          path: .fastembed
+          key: fastembed-bge-small-en-v1.5
       - name: Run pytest
         env:
           GROQ_API_KEY: test-key
@@ -53,7 +59,12 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: test-service
           SUPABASE_JWT_SECRET: test-jwt-secret-minimum-32-chars-long
           RATE_LIMIT_ENABLED: 'false'
+          FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
         run: pytest
+      - name: Check runbook search quality
+        env:
+          FASTEMBED_CACHE_PATH: ${{ github.workspace }}/.fastembed
+        run: python -m evals.run --search --check
 
   web-build:
     needs: changes

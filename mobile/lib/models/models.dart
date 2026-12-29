@@ -238,6 +238,10 @@ class IncidentSummary {
   final String status;
   final String detectedAt;
   final String? resolvedAt;
+  final double? mttrMinutes;
+  final bool? slaBreached;
+
+  bool get isOpen => status.toUpperCase() == 'OPEN';
 
   const IncidentSummary({
     required this.id,
@@ -247,6 +251,8 @@ class IncidentSummary {
     required this.status,
     required this.detectedAt,
     this.resolvedAt,
+    this.mttrMinutes,
+    this.slaBreached,
   });
 
   factory IncidentSummary.fromJson(Map<String, dynamic> json) {
@@ -258,12 +264,16 @@ class IncidentSummary {
       status: json['status']?.toString() ?? 'OPEN',
       detectedAt: json['detected_at']?.toString() ?? '',
       resolvedAt: json['resolved_at']?.toString(),
+      mttrMinutes: (json['mttr_minutes'] as num?)?.toDouble(),
+      slaBreached: json['sla_breached'] as bool?,
     );
   }
 }
 
 class IncidentDetail {
   final String id;
+  final String? serviceId;
+  final String hypothesis;
   final String title;
   final String serviceName;
   final String severity;
@@ -278,8 +288,12 @@ class IncidentDetail {
   final String? resolvedAt;
   final List<IncidentEvent> events;
 
+  bool get isOpen => status.toUpperCase() == 'OPEN';
+
   const IncidentDetail({
     required this.id,
+    this.serviceId,
+    this.hypothesis = '',
     required this.title,
     required this.serviceName,
     required this.severity,
@@ -295,13 +309,35 @@ class IncidentDetail {
     required this.events,
   });
 
+  IncidentDetail withEvent(IncidentEvent event) => IncidentDetail(
+        id: id,
+        serviceId: serviceId,
+        hypothesis: hypothesis,
+        title: title,
+        serviceName: serviceName,
+        severity: severity,
+        status: status,
+        errorSignature: errorSignature,
+        rawLog: rawLog,
+        mitigation: mitigation,
+        postmortemMd: postmortemMd,
+        mttrMinutes: mttrMinutes,
+        slaBreached: slaBreached,
+        detectedAt: detectedAt,
+        resolvedAt: resolvedAt,
+        events: [...events, event],
+      );
+
   factory IncidentDetail.fromJson(Map<String, dynamic> json) {
     final rawEvents = (json['events'] as List<dynamic>?) ?? const [];
     final mitJson = (json['mitigation_json'] as Map<String, dynamic>?) ??
         (json['mitigation'] as Map<String, dynamic>?) ??
         const {};
+    final triage = json['triage_json'];
     return IncidentDetail(
       id: json['id']?.toString() ?? '',
+      serviceId: json['service_id']?.toString(),
+      hypothesis: triage is Map<String, dynamic> ? triage['root_cause_hypothesis']?.toString() ?? '' : '',
       title: json['title']?.toString() ?? '',
       serviceName: json['service_name']?.toString() ?? 'general',
       severity: json['severity']?.toString() ?? 'SEV-2',
@@ -318,6 +354,51 @@ class IncidentDetail {
           .whereType<Map<String, dynamic>>()
           .map(IncidentEvent.fromJson)
           .toList(),
+    );
+  }
+}
+
+class DocumentItem {
+  final String id;
+  final String? serviceId;
+  final String fileName;
+  final String docType;
+  final int chunkCount;
+  final String uploadedAt;
+
+  const DocumentItem({
+    required this.id,
+    this.serviceId,
+    required this.fileName,
+    required this.docType,
+    required this.chunkCount,
+    required this.uploadedAt,
+  });
+
+  factory DocumentItem.fromJson(Map<String, dynamic> json) {
+    return DocumentItem(
+      id: json['id']?.toString() ?? '',
+      serviceId: json['service_id']?.toString(),
+      fileName: json['file_name']?.toString() ?? '',
+      docType: json['doc_type']?.toString() ?? 'runbook',
+      chunkCount: (json['chunk_count'] as num?)?.toInt() ?? 0,
+      uploadedAt: json['uploaded_at']?.toString() ?? '',
+    );
+  }
+}
+
+class DocumentChunk {
+  final String sectionTitle;
+  final String content;
+
+  const DocumentChunk({required this.sectionTitle, required this.content});
+
+  factory DocumentChunk.fromJson(Map<String, dynamic> json) {
+    // Sections are stored with a "Service | Doc | Section" line on top, which readers do not need
+    final content = json['content']?.toString() ?? '';
+    return DocumentChunk(
+      sectionTitle: json['section_title']?.toString() ?? '',
+      content: content.replaceFirst(RegExp(r'^Service:.*\| Section:.*\n+'), ''),
     );
   }
 }

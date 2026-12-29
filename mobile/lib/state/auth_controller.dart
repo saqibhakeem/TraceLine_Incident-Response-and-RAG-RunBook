@@ -8,6 +8,7 @@ import '../services/api_client.dart';
 class AuthController extends ChangeNotifier {
   static const _tokenKey = 'traceline_token';
   static const _emailKey = 'traceline_user_email';
+  static const _refreshKey = 'traceline_refresh_token';
 
   static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const _supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
@@ -26,10 +27,43 @@ class AuthController extends ChangeNotifier {
   List<ServiceModel> _services = [];
   List<IncidentSummary> _incidents = [];
   List<TeamMember> _members = [];
+  List<DocumentItem>? _documents;
+  String? _incidentsError;
   bool _incidentsLoading = false;
   bool _hasLoadedIncidents = false;
 
-  AuthController({ApiClient? apiClient}) : api = apiClient ?? ApiClient();
+  AuthController({ApiClient? apiClient}) : api = apiClient ?? ApiClient() {
+    api.onSessionRenewed = (session) => _saveSession(
+          AuthResult(
+            accessToken: session.accessToken,
+            email: session.email.isEmpty ? (_userEmail ?? '') : session.email,
+            refreshToken: session.refreshToken,
+          ),
+        );
+    api.renewExternalSession = _renewGoogleSession;
+    api.onSessionEnded = _endSession;
+  }
+
+  /// Closes the screens that are open on top of the home screen.
+  void Function()? onSignedOut;
+
+  Future<void> _endSession() async {
+    if (!isAuthenticated) return;
+    await signOut();
+    _authError = 'Your session has ended. Sign in again.';
+    notifyListeners();
+  }
+
+  Future<AuthResult?> _renewGoogleSession() async {
+    if (!isSupabaseConfigured) return null;
+    try {
+      final session = (await Supabase.instance.client.auth.refreshSession()).session;
+      if (session == null) return null;
+      return AuthResult(accessToken: session.accessToken, email: session.user.email ?? '');
+    } on AuthException {
+      return null;
+    }
+  }
 
   bool get isSupabaseConfigured =>
       _supabaseUrl.isNotEmpty && _supabaseAnonKey.isNotEmpty;
@@ -43,6 +77,10 @@ class AuthController extends ChangeNotifier {
   List<ServiceModel> get services => _services;
   List<IncidentSummary> get incidents => _incidents;
   List<TeamMember> get members => _members;
+
+  /// Null until the first load finishes.
+  List<DocumentItem>? get documents => _documents;
+  String? get incidentsError => _incidentsError;
   bool get incidentsLoading => _incidentsLoading;
   bool get hasLoadedIncidents => _hasLoadedIncidents;
 
@@ -95,7 +133,7 @@ class AuthController extends ChangeNotifier {
         }
       }
 
-      api.setToken(_token);
+      api.setToken(_token, refreshToken: prefs.getString(_refreshKey));
 
       if (_token != null && _token!.isNotEmpty) {
         try {
@@ -119,21 +157,29 @@ class AuthController extends ChangeNotifier {
   Future<void> _saveSession(AuthResult result) async {
     _token = result.accessToken;
     _userEmail = result.email;
-    api.setToken(_token);
+    api.setToken(_token, refreshToken: result.refreshToken);
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_tokenKey, result.accessToken);
     await prefs.setString(_emailKey, result.email);
+    final refreshToken = result.refreshToken;
+    if (refreshToken == null || refreshToken.isEmpty) {
+      await prefs.remove(_refreshKey);
+    } else {
+      await prefs.setString(_refreshKey, refreshToken);
+    }
   }
 
   Future<void> signIn(String email, String password) async {
     final result = await api.signIn(email, password);
+    _authError = null;
     await _saveSession(result);
     await refreshTeam();
   }
 
   Future<void> signUp(String email, String password) async {
     final result = await api.signUp(email, password);
+    _authError = null;
     await _saveSession(result);
     await refreshTeam();
   }
@@ -171,6 +217,7 @@ class AuthController extends ChangeNotifier {
       notifyListeners();
       await Future.wait([
         refreshServices(),
+        refreshDocuments(),
         refreshIncidents(force: true),
         refreshMembers(),
       ]);
@@ -179,6 +226,8 @@ class AuthController extends ChangeNotifier {
         _activeTeam = null;
         _needsTeam = true;
         notifyListeners();
+      } else if (e.statusCode == 401) {
+        await _endSession();
       } else {
         rethrow;
       }
@@ -191,6 +240,36 @@ class AuthController extends ChangeNotifier {
       _services = await api.getServices();
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<void> refreshDocuments() async {
+    if (_activeTeam == null) return;
+    try {
+      _documents = await api.getDocuments();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Minutes the team has to fix an incident. The server uses 30 for unknown services too.
+  int targetFor({String? serviceId, required String serviceName}) {
+    for (final service in _services) {
+      if (serviceId != null && serviceId.isNotEmpty ? service.id == serviceId : service.name == serviceName) {
+        return service.slaMinutes;
+      }
+    }
+    return 30;
+  }
+
+  /// Tries again after the server could not be reached at startup.
+  Future<void> retry() async {
+    _authError = null;
+    notifyListeners();
+    try {
+      await refreshTeam();
+    } catch (e) {
+      _authError = e.toString();
+      notifyListeners();
+    }
   }
 
   Future<void> refreshMembers() async {
@@ -212,6 +291,9 @@ class AuthController extends ChangeNotifier {
     try {
       _incidents = await api.getIncidents();
       _hasLoadedIncidents = true;
+      _incidentsError = null;
+    } catch (e) {
+      _incidentsError = e.toString();
     } finally {
       _incidentsLoading = false;
       notifyListeners();
@@ -227,23 +309,28 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _token = null;
+    _authError = null;
+    api.setToken(null);
+    onSignedOut?.call();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_emailKey);
+    await prefs.remove(_refreshKey);
     if (isSupabaseConfigured) {
       try {
         await Supabase.instance.client.auth.signOut();
       } catch (_) {}
     }
-    _token = null;
     _userEmail = null;
     _activeTeam = null;
     _needsTeam = false;
     _services = [];
     _incidents = [];
     _members = [];
+    _documents = null;
+    _incidentsError = null;
     _hasLoadedIncidents = false;
-    api.setToken(null);
     notifyListeners();
   }
 }

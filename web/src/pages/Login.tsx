@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Terminal, ArrowRight, AlertCircle } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { ErrorNote } from "../components/Dialog";
+import { Logo } from "../components/Logo";
+import { StepList } from "../components/StepList";
+import { Button, Field, Tabs } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { formatApiError } from "../lib/api";
+import { demoIncidents } from "../lib/quality";
+import { useTitle } from "../lib/time";
 
 const GoogleIcon: React.FC = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
@@ -25,9 +30,40 @@ const GoogleIcon: React.FC = () => (
   </svg>
 );
 
+const EXAMPLE = demoIncidents[0];
+const EXAMPLE_STEP = EXAMPLE.plan.steps.find((s) => s.command.includes("terminate")) ?? EXAMPLE.plan.steps[0];
+
+// A recorded answer from the test run, so the page shows what the product really does
+const Example: React.FC = () => (
+  <aside aria-label="Example" className="bg-sunken lg:min-h-screen flex items-center px-4 sm:px-10 lg:px-14 py-12">
+    <div className="w-full max-w-xl mx-auto space-y-7">
+      <div className="space-y-3">
+        <p className="font-medium">An alert comes in:</p>
+        <pre className="p-4 rounded-lg bg-term text-term-ink text-[13px] font-mono leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{EXAMPLE.log}</pre>
+      </div>
+      <div className="space-y-4">
+        <p className="font-medium">TraceLine finds this in your runbook:</p>
+        <div className="rounded-xl bg-surface border border-line p-4 sm:p-5">
+          <StepList steps={[EXAMPLE_STEP]} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-2 font-medium">
+        <Link to="/demo" className="text-link hover:underline py-1">
+          See the full demo, no account needed
+        </Link>
+        <Link to="/quality" className="text-link hover:underline py-1">
+          Test results
+        </Link>
+      </div>
+    </div>
+  </aside>
+);
+
 export const Login: React.FC = () => {
-  const { user, activeTeam, needsTeam, signIn, signUp, signInWithGoogle, createTeam, joinTeam } = useAuth();
+  const { user, activeTeam, needsTeam, signIn, signUp, signInWithGoogle, signOut, createTeam, joinTeam } = useAuth();
   const navigate = useNavigate();
+  // A shared incident link should still open after signing in
+  const next = useLocation().state?.from ?? "/war-room";
 
   const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [teamMode, setTeamMode] = useState<"create" | "join">("create");
@@ -41,9 +77,9 @@ export const Login: React.FC = () => {
 
   useEffect(() => {
     if (user && activeTeam && !needsTeam) {
-      navigate("/war-room", { replace: true });
+      navigate(next, { replace: true });
     }
-  }, [user, activeTeam, needsTeam, navigate]);
+  }, [user, activeTeam, needsTeam, navigate, next]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +92,7 @@ export const Login: React.FC = () => {
       } else {
         await signUp(email, password);
       }
-      navigate("/war-room");
+      navigate(next);
     } catch (err: any) {
       setError(formatApiError(err, "Authentication failed."));
     } finally {
@@ -86,7 +122,7 @@ export const Login: React.FC = () => {
       } else {
         await joinTeam(inviteCode);
       }
-      navigate("/war-room");
+      navigate(next);
     } catch (err: any) {
       setError(formatApiError(err, "Failed to setup workspace."));
     } finally {
@@ -94,196 +130,127 @@ export const Login: React.FC = () => {
     }
   };
 
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!loading) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), 5000);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  const isNew = authMode === "signup";
+  const choosingTeam = Boolean(user && needsTeam);
+  useTitle(choosingTeam ? "Set up your team" : isNew ? "Create an account" : "Sign in");
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-[400px] bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        {/* Brand Header */}
-        <div className="px-6 pt-7 pb-5 border-b border-slate-200 text-center">
-          <div className="inline-flex items-center justify-center w-10 h-10 rounded-lg bg-[#18181B] text-white mb-3">
-            <Terminal size={18} strokeWidth={2} />
+    <div className="min-h-screen grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <main className="flex flex-col px-4 sm:px-10 py-6 bg-surface">
+        <Logo />
+        <div className="flex-1 flex items-center py-12">
+          <div className="w-full max-w-sm mx-auto space-y-6">
+            <div>
+              <h1 className="page-title">
+                {choosingTeam ? "Set up your team" : "Fix the outage with the runbook you already wrote"}
+              </h1>
+              <p className="text-[15px] text-ink-soft leading-relaxed mt-2">
+                {choosingTeam
+                  ? "Runbooks and incidents belong to a team. Start one, or join with a code."
+                  : "Paste an error log. Get the steps, each with its source."}
+              </p>
+            </div>
+
+            {error && <ErrorNote>{error}</ErrorNote>}
+
+            {choosingTeam ? (
+              <>
+                <Tabs
+                  label="Create or join"
+                  value={teamMode}
+                  onChange={setTeamMode}
+                  options={[
+                    { value: "create", label: "Create a team" },
+                    { value: "join", label: "Join with a code" },
+                  ]}
+                />
+                <form onSubmit={handleTeamSubmit} className="space-y-5">
+                  {teamMode === "create" ? (
+                    <Field label="Team name" htmlFor="team-name" hint="You get an invite code to share with your teammates.">
+                      <input id="team-name" autoFocus required maxLength={100} placeholder="Payments on-call" value={teamName} onChange={(e) => setTeamName(e.target.value)} className="field" />
+                    </Field>
+                  ) : (
+                    <Field label="Invite code" htmlFor="invite-code" hint="Ask your team leader. They can find it under the team name.">
+                      <input
+                        id="invite-code"
+                        autoFocus
+                        required
+                        autoComplete="off"
+                        placeholder="PAY-7K2M-Q9XD"
+                        value={inviteCode}
+                        onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                        className="field font-mono"
+                      />
+                    </Field>
+                  )}
+                  <Button type="submit" look="primary" busy={loading} className="w-full">
+                    {teamMode === "create" ? "Create team" : "Join team"}
+                  </Button>
+                </form>
+                <p className="text-ink-soft">
+                  Signed in as {user?.email}.{" "}
+                  <button type="button" onClick={signOut} className="text-link hover:underline">
+                    Sign out
+                  </button>
+                </p>
+              </>
+            ) : (
+              <>
+                <Button onClick={handleGoogleSignIn} disabled={loading} className="w-full">
+                  <GoogleIcon />
+                  Continue with Google
+                </Button>
+                <div className="flex items-center gap-3 text-[13px] text-ink-faint before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+                  or with email
+                </div>
+                <form onSubmit={handleAuthSubmit} className="space-y-4">
+                  <Field label="Email" htmlFor="email">
+                    <input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="field" />
+                  </Field>
+                  <Field label="Password" htmlFor="password" hint={isNew ? "At least 6 characters." : undefined}>
+                    <input
+                      id="password"
+                      type="password"
+                      required
+                      minLength={6}
+                      maxLength={72}
+                      autoComplete={isNew ? "new-password" : "current-password"}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="field"
+                    />
+                  </Field>
+                  <Button type="submit" look="primary" busy={loading} className="w-full">
+                    {isNew ? "Create account" : "Sign in"}
+                  </Button>
+                  {slow && <p role="status" className="text-ink-soft">Waking the server up. This can take a minute.</p>}
+                </form>
+                <p className="text-ink-soft">
+                  {isNew ? "Already have an account?" : "New to TraceLine?"}{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode(isNew ? "signin" : "signup");
+                      setError(null);
+                    }}
+                    className="text-link font-medium hover:underline"
+                  >
+                    {isNew ? "Sign in" : "Create an account"}
+                  </button>
+                </p>
+              </>
+            )}
           </div>
-          <h1 className="text-lg font-semibold tracking-tight text-[#0F172A]">
-            TraceLine
-          </h1>
-          <p className="text-xs text-[#64748B] mt-1">
-            {needsTeam
-              ? "Step 2: Create or join a team workspace"
-              : "Incident response and grounded runbook triage"}
-          </p>
         </div>
-
-        {error && (
-          <div className="mx-6 mt-5 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2.5">
-            <AlertCircle size={15} className="text-red-600 shrink-0 mt-0.5" />
-            <span className="leading-relaxed">{error}</span>
-          </div>
-        )}
-
-        {user && needsTeam ? (
-          <div className="p-6 space-y-5">
-            <div className="grid grid-cols-2 p-1 rounded-lg bg-[#F1F5F9] border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setTeamMode("create")}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  teamMode === "create"
-                    ? "bg-white text-[#0F172A] shadow-xs font-semibold"
-                    : "text-[#64748B] hover:text-[#0F172A]"
-                }`}
-              >
-                Create Team
-              </button>
-              <button
-                type="button"
-                onClick={() => setTeamMode("join")}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  teamMode === "join"
-                    ? "bg-white text-[#0F172A] shadow-xs font-semibold"
-                    : "text-[#64748B] hover:text-[#0F172A]"
-                }`}
-              >
-                Join Team
-              </button>
-            </div>
-
-            <form onSubmit={handleTeamSubmit} className="space-y-4">
-              {teamMode === "create" ? (
-                <div>
-                  <label className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                    Team Workspace Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Core Payments SRE"
-                    value={teamName}
-                    onChange={(e) => setTeamName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-[#0F172A] placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-0 transition-colors"
-                  />
-                  <p className="text-[11px] text-[#64748B] mt-1.5">
-                    Generates an 8-character invite code for your teammates.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <label className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                    Workspace Invite Code
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. PAY-8492"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-[#0F172A] placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-0 font-mono uppercase tracking-wider transition-colors"
-                  />
-                  <p className="text-[11px] text-[#64748B] mt-1.5">
-                    Enter the invite code shared by your team administrator.
-                  </p>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 rounded-md bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                <span>{teamMode === "create" ? "Create Team Workspace" : "Join Team Workspace"}</span>
-                <ArrowRight size={14} />
-              </button>
-            </form>
-          </div>
-        ) : (
-          <div className="p-6 space-y-5">
-            <div className="grid grid-cols-2 p-1 rounded-lg bg-[#F1F5F9] border border-slate-200">
-              <button
-                type="button"
-                onClick={() => setAuthMode("signin")}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  authMode === "signin"
-                    ? "bg-white text-[#0F172A] shadow-xs font-semibold"
-                    : "text-[#64748B] hover:text-[#0F172A]"
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => setAuthMode("signup")}
-                className={`py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  authMode === "signup"
-                    ? "bg-white text-[#0F172A] shadow-xs font-semibold"
-                    : "text-[#64748B] hover:text-[#0F172A]"
-                }`}
-              >
-                Sign Up
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={loading}
-              className="w-full py-2.5 px-3 rounded-md bg-white border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-medium transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50"
-            >
-              <GoogleIcon />
-              <span>Continue with Google</span>
-            </button>
-
-            <div className="relative flex items-center">
-              <div className="flex-grow border-t border-slate-200" />
-              <span className="px-3 text-[11px] text-[#64748B] bg-white">
-                or continue with email
-              </span>
-              <div className="flex-grow border-t border-slate-200" />
-            </div>
-
-            <form onSubmit={handleAuthSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                  Work Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="oncall@company.dev"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-[#0F172A] placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-0 transition-colors"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#0F172A] mb-1.5">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  placeholder="6+ characters"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-md bg-white border border-slate-300 text-sm text-[#0F172A] placeholder-slate-400 focus:outline-none focus:border-slate-900 focus:ring-0 transition-colors"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-2.5 rounded-md bg-[#18181B] hover:bg-[#27272A] text-white text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                <span>{authMode === "signin" ? "Sign In" : "Create Account"}</span>
-                <ArrowRight size={14} />
-              </button>
-            </form>
-          </div>
-        )}
-      </div>
-
-      <div className="mt-6 text-center text-xs text-[#64748B]">
-        TraceLine Operational Console
-      </div>
+      </main>
+      <Example />
     </div>
   );
 };

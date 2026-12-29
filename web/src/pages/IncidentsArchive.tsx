@@ -1,321 +1,143 @@
-import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Download, X, ExternalLink } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { api } from "../lib/api";
-import { downloadPostmortemMarkdown, downloadPostmortemPdf } from "../lib/exportPostmortem";
-import { useWorkspaceData, IncidentFilter } from "../context/WorkspaceDataContext";
-import { IncidentSummary, IncidentDetail } from "../types";
+import React, { useCallback, useEffect } from "react";
+import { Search } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { ErrorNote } from "../components/Dialog";
+import { SlaNote, slaMinutes } from "../components/SlaClock";
+import { Button, ButtonLink, Empty, Severity, Skeleton, Tabs } from "../components/ui";
+import { useWorkspaceData } from "../context/WorkspaceDataContext";
+import { fullTime, minutesSpan, timeAgo, usePolling, useTitle } from "../lib/time";
+import { IncidentSummary } from "../types";
 
-function getSeverityBadgeClass(severity: string): string {
-  switch (severity) {
-    case "SEV-1":
-      return "bg-red-50 text-red-700 border-red-200";
-    case "SEV-2":
-      return "bg-orange-50 text-orange-700 border-orange-200";
-    case "SEV-3":
-      return "bg-amber-50 text-amber-700 border-amber-200";
-    default:
-      return "bg-slate-100 text-slate-700 border-slate-200";
-  }
+type Status = "all" | "open" | "resolved";
+
+function facts(incidents: IncidentSummary[]) {
+  const fixed = incidents.map((i) => i.mttr_minutes).filter((m): m is number => m != null).sort((a, b) => a - b);
+  const measured = incidents.filter((i) => i.sla_breached != null);
+  return [
+    { label: "open now", value: String(incidents.filter((i) => i.status === "OPEN").length) },
+    fixed.length > 0 && { label: "typical time to fix", value: minutesSpan(fixed[Math.floor(fixed.length / 2)]) },
+    measured.length > 0 && {
+      label: "fixed within target",
+      value: `${measured.filter((i) => !i.sla_breached).length} of ${measured.length}`,
+    },
+  ].filter((f): f is { label: string; value: string } => Boolean(f));
 }
 
 export const IncidentsArchive: React.FC = () => {
-  const navigate = useNavigate();
-  const {
-    getIncidents,
-    incidentsLoading,
-    hasLoadedIncidents,
-    refreshIncidents,
-  } = useWorkspaceData();
-  const [filter, setFilter] = useState<IncidentFilter>("ALL");
+  const { getIncidents, hasLoadedIncidents, incidentsError, refreshIncidents, services, refreshKnowledge } = useWorkspaceData();
+  const [params, setParams] = useSearchParams();
+  useTitle("Incidents");
 
-  const [selectedIncident, setSelectedIncident] = useState<IncidentDetail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-
+  const refresh = useCallback(() => void refreshIncidents("ALL", true), [refreshIncidents]);
   useEffect(() => {
-    refreshIncidents(filter);
-  }, [filter, refreshIncidents]);
+    refresh();
+    refreshKnowledge();
+  }, [refresh, refreshKnowledge]);
+  usePolling(refresh, 30_000);
 
-  const incidents = getIncidents(filter);
-  const showSkeleton = incidentsLoading && !hasLoadedIncidents(filter);
+  const all = getIncidents("ALL");
+  const loaded = hasLoadedIncidents("ALL");
+  const status = (params.get("status") as Status) || "all";
+  const query = params.get("q") ?? "";
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = all.filter((i) => words.every((w) => `${i.title} ${i.service_name} ${i.severity}`.toLowerCase().includes(w)));
+  const shown = matching.filter((i) => status === "all" || i.status.toLowerCase() === status);
 
-  const totalCount = incidents.length;
-  const openCount = incidents.filter((i) => i.status === "OPEN").length;
-  const resolvedList = incidents.filter((i) => i.status === "RESOLVED");
-  const slaMeasured = resolvedList.filter((i) => i.sla_breached !== null && i.sla_breached !== undefined);
-  const slaPassedCount = slaMeasured.filter((i) => i.sla_breached === false).length;
-  const slaComplianceLabel =
-    slaMeasured.length === 0
-      ? "--"
-      : `${Math.round((slaPassedCount / slaMeasured.length) * 100)}%`;
-
-  const handleRowClick = async (inc: IncidentSummary) => {
-    if (inc.status === "OPEN") {
-      navigate(`/war-room?incident=${inc.id}`);
-    } else {
-      setDetailLoading(true);
-      try {
-        const res = await api.get<IncidentDetail>(`/incidents/${inc.id}`);
-        setSelectedIncident(res.data);
-      } catch (err: any) {
-        alert("Failed to load details: " + (err.response?.data?.detail || err.message));
-      } finally {
-        setDetailLoading(false);
-      }
-    }
-  };
-
-  const handleDownloadMarkdown = () => {
-    if (!selectedIncident?.postmortem_md) return;
-    downloadPostmortemMarkdown(selectedIncident.postmortem_md, selectedIncident.id);
-  };
-
-  const handleDownloadPdf = () => {
-    if (!selectedIncident?.postmortem_md) return;
-    downloadPostmortemPdf(selectedIncident.postmortem_md, {
-      incidentId: selectedIncident.id,
-      title: selectedIncident.title,
-      serviceName: selectedIncident.service_name,
-      mttrMinutes: selectedIncident.mttr_minutes,
-      slaBreached: selectedIncident.sla_breached,
-    });
-  };
+  const update = (key: string, value: string) =>
+    setParams(
+      (prev) => {
+        if (value) prev.set(key, value);
+        else prev.delete(key);
+        return prev;
+      },
+      { replace: true }
+    );
 
   return (
-    <div className="w-full max-w-7xl mx-auto p-6 space-y-6 flex-1">
-      {/* Header */}
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-[#0F172A]">
-          Incidents Archive &amp; Post-Mortems
-        </h1>
-        <p className="text-xs text-[#64748B] mt-1">
-          Audit operational incidents, inspect published root-cause reports, and review SLA metrics.
-        </p>
+    <div className="page">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+        <h1 className="page-title">Incidents</h1>
+        <ButtonLink look="primary" to="/war-room">
+          New incident
+        </ButtonLink>
       </div>
 
-      {/* KPI Cards Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
-          <span className="text-xs font-medium text-[#64748B]">Total Logged</span>
-          <div className="text-2xl font-semibold font-mono text-[#0F172A]">
-            {totalCount}
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
-          <span className="text-xs font-medium text-[#64748B]">Active Incidents</span>
-          <div className="text-2xl font-semibold font-mono text-amber-600">
-            {openCount}
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
-          <span className="text-xs font-medium text-[#64748B]">Resolved</span>
-          <div className="text-2xl font-semibold font-mono text-emerald-600">
-            {resolvedList.length}
-          </div>
-        </div>
-
-        <div className="p-5 rounded-xl bg-white border border-slate-200 shadow-xs space-y-1">
-          <span className="text-xs font-medium text-[#64748B]">SLA Compliance</span>
-          <div className="text-2xl font-semibold font-mono text-[#0F172A]">
-            {slaComplianceLabel}
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Tabs */}
-      <div className="inline-flex items-center p-1 rounded-lg bg-[#F1F5F9] border border-slate-200">
-        {(["ALL", "OPEN", "RESOLVED"] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setFilter(tab)}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              filter === tab
-                ? "bg-white text-[#0F172A] shadow-xs font-semibold"
-                : "text-[#64748B] hover:text-[#0F172A]"
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* Incidents Table */}
-      {showSkeleton ? (
-        <div className="rounded-xl border border-slate-200 bg-white shadow-xs p-6 space-y-3 animate-pulse">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="flex items-center justify-between py-2.5 border-b border-slate-100 last:border-0">
-              <div className="flex items-center gap-3">
-                <div className="h-5 w-12 bg-slate-200 rounded" />
-                <div className="h-3.5 w-64 bg-slate-200 rounded" />
-              </div>
-              <div className="h-3.5 w-24 bg-slate-100 rounded" />
-              <div className="h-5 w-16 bg-slate-100 rounded" />
-            </div>
-          ))}
-        </div>
-      ) : incidents.length === 0 ? (
-        <div className="p-8 rounded-xl bg-white border border-slate-200 shadow-xs text-center text-xs text-[#64748B]">
-          No incidents found under {filter} filter.
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F1F5F9] text-[#475569] text-[11px] font-medium uppercase tracking-wider border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3">Severity</th>
-                <th className="px-4 py-3">Incident Title</th>
-                <th className="px-4 py-3">Service</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Detected</th>
-                <th className="px-4 py-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {incidents.map((inc) => (
-                <tr
-                  key={inc.id}
-                  onClick={() => handleRowClick(inc)}
-                  className="hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border ${getSeverityBadgeClass(
-                        inc.severity
-                      )}`}
-                    >
-                      {inc.severity}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 font-medium text-[#0F172A] max-w-sm truncate">
-                    {inc.title}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[#475569]">
-                    {inc.service_name}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border ${
-                        inc.status === "RESOLVED"
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-amber-50 text-amber-700 border-amber-200"
-                      }`}
-                    >
-                      {inc.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-[#64748B]">
-                    {new Date(inc.detected_at).toLocaleString()}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {inc.status === "OPEN" ? (
-                      <span className="text-[#2563EB] inline-flex items-center gap-1 hover:underline text-[11px] font-medium">
-                        <span>Open War Room</span>
-                        <ExternalLink size={12} />
-                      </span>
-                    ) : (
-                      <span className="text-[#475569] inline-flex items-center gap-1 text-[11px] font-medium">
-                        <span>View Post-Mortem</span>
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {incidentsError && (
+        <div className="mb-6">
+          <ErrorNote onRetry={refresh}>{incidentsError}</ErrorNote>
         </div>
       )}
 
-      {/* Post-Mortem Drawer */}
-      {selectedIncident && (
-        <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px] z-50 flex justify-end">
-          <div className="w-full max-w-2xl bg-white border-l border-slate-200 h-full p-6 flex flex-col gap-4 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div>
-                <span className="text-[11px] font-mono font-semibold text-emerald-700 uppercase tracking-wider">
-                  Post-Mortem Report
-                </span>
-                <h3 className="text-base font-semibold tracking-tight text-[#0F172A] truncate max-w-md mt-0.5">
-                  {selectedIncident.title}
-                </h3>
+      {!loaded ? (
+        !incidentsError && <Skeleton rows={6} />
+      ) : all.length === 0 ? (
+        <Empty
+          title="No incidents yet"
+          action={
+            <ButtonLink look="primary" to="/war-room">
+              Paste an error log
+            </ButtonLink>
+          }
+        >
+          When something breaks, paste the error in the War Room. The incident, its steps and its post-mortem are kept here.
+        </Empty>
+      ) : (
+        <>
+          <dl className="flex flex-wrap gap-x-10 gap-y-4 mb-8">
+            {facts(all).map((fact) => (
+              <div key={fact.label} className="flex flex-col-reverse">
+                <dt className="text-ink-soft">{fact.label}</dt>
+                <dd className="first-letter:uppercase text-2xl font-semibold tracking-tight">{fact.value}</dd>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleDownloadMarkdown}
-                  title="Download report as .md"
-                  className="px-3 py-1.5 rounded-md bg-white border border-slate-300 hover:bg-slate-50 text-xs font-medium text-[#0F172A] flex items-center gap-1.5"
-                >
-                  <Download size={13} />
-                  <span>.md</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadPdf}
-                  title="Download report as .pdf"
-                  className="px-3 py-1.5 rounded-md bg-[#18181B] hover:bg-[#27272A] text-xs font-medium text-white flex items-center gap-1.5"
-                >
-                  <Download size={13} />
-                  <span>.pdf</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIncident(null)}
-                  className="text-[#64748B] hover:text-[#0F172A]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            </div>
+            ))}
+          </dl>
 
-            <div className="flex items-center gap-5 text-xs font-mono text-[#64748B] pb-3 border-b border-slate-200">
-              <span>
-                Service:{" "}
-                <strong className="text-[#0F172A]">
-                  {selectedIncident.service_name}
-                </strong>
-              </span>
-              <span>
-                MTTR:{" "}
-                <strong className="text-[#0F172A]">
-                  {selectedIncident.mttr_minutes ?? "N/A"}m
-                </strong>
-              </span>
-              <span>
-                SLA:{" "}
-                <strong
-                  className={
-                    selectedIncident.sla_breached
-                      ? "text-red-700"
-                      : "text-emerald-700"
-                  }
-                >
-                  {selectedIncident.sla_breached ? "Breached" : "Passed"}
-                </strong>
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-y-auto pr-1">
-              {detailLoading ? (
-                <div className="p-8 text-center text-xs text-[#64748B] font-mono">
-                  Loading report...
-                </div>
-              ) : selectedIncident.postmortem_md ? (
-                <div className="prose prose-slate max-w-none">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{selectedIncident.postmortem_md}</ReactMarkdown>
-                </div>
-              ) : (
-                <div className="p-8 text-center text-xs text-[#64748B]">
-                  No post-mortem was generated for this record.
-                </div>
-              )}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-2">
+            <Tabs<Status>
+              label="Status"
+              value={status}
+              onChange={(value) => update("status", value === "all" ? "" : value)}
+              options={[
+                { value: "all", label: "All", count: matching.length },
+                { value: "open", label: "Open", count: matching.filter((i) => i.status === "OPEN").length },
+                { value: "resolved", label: "Resolved", count: matching.filter((i) => i.status === "RESOLVED").length },
+              ]}
+            />
+            <div className="relative sm:ml-auto sm:w-72">
+              <Search size={15} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" />
+              <input type="search" aria-label="Search incidents" placeholder="Search title or service" value={query} onChange={(e) => update("q", e.target.value)} className="field !pl-9" />
             </div>
           </div>
-        </div>
+
+          {shown.length === 0 ? (
+            <Empty title="Nothing matches" action={<Button onClick={() => setParams({}, { replace: true })}>Show all incidents</Button>}>
+              Try another word.
+            </Empty>
+          ) : (
+            <ul className="divide-y divide-line">
+              {shown.map((incident) => (
+                <li key={incident.id}>
+                  <Link
+                    to={`/incidents/${incident.id}`}
+                    className="grid grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_13rem_6rem] items-center gap-x-4 gap-y-1 py-4 -mx-3 px-3 rounded-md hover:bg-sunken"
+                  >
+                    <Severity value={incident.severity} />
+                    <span className="min-w-0">
+                      <span className="font-medium text-[15px] line-clamp-2">{incident.title}</span>
+                      <span className="block text-[13px] text-ink-faint">{incident.service_name}</span>
+                    </span>
+                    <span className="col-start-2 md:col-start-3 text-[13px]">
+                      <SlaNote incident={incident} target={slaMinutes(incident, services)} />
+                    </span>
+                    <time dateTime={incident.detected_at} title={fullTime(incident.detected_at)} className="hidden md:block text-[13px] text-ink-faint text-right">
+                      {timeAgo(incident.detected_at)}
+                    </time>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </div>
   );

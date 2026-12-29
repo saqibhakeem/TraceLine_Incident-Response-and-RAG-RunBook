@@ -11,7 +11,7 @@
 - **Vector Search Query:**
   - Distance metric: Cosine distance (`<=>` operator in `pgvector`).
   - Similarity score: `1 - (embedding <=> query_embedding)`.
-  - Mandatory filter: `WHERE team_id = $1` (plus optional `AND service_name = $2` if service confidence is high; fallback to team-wide search if service filter returns fewer than 2 chunks above `0.45`).
+  - Mandatory filter: `WHERE team_id = $1` (plus optional `AND service_name = $2` if service confidence is high; fallback to team-wide search if service filter returns fewer than 2 chunks above `0.70`).
   - Top-K: Retrieve top 5 chunks, deduplicate overlapping sections, pass to Agent 2.
 
 ## 2. Groq Tool-Calling Loop Implementation

@@ -16,6 +16,11 @@ Authenticate an existing engineering user.
 - **Request:** `{"email": "oncall@acme.dev", "password": "Password123!"}`
 - **Response `200`:** `{"access_token": "<jwt>", "token_type": "bearer", "user": {"id": "uuid", "email": "oncall@acme.dev"}}`
 
+### `POST /auth/refresh`
+Exchange a refresh token for a new session. Sign-in and sign-up return `refresh_token` when Supabase is connected.
+- **Request:** `{"refresh_token": "..."}`
+- **Response `200`:** same shape as sign-in. `401` means the person must sign in again.
+
 ### `GET /auth/me`
 Verify the current session (including Supabase Auth Google OAuth HS256 JWTs containing `aud: "authenticated"`, `sub`, `email`, and `user_metadata`) and hydrate user profile state.
 - **Response `200`:** `{"user_id": "uuid", "email": "oncall@acme.dev", "display_name": "Jane Doe"}`
@@ -26,14 +31,17 @@ Verify the current session (including Supabase Auth Google OAuth HS256 JWTs cont
 ### `GET /health`
 - **Response `200`:** `{"status": "ok", "embedder_loaded": true}`
 
+### `GET /health/ready`
+`200` when the database answers and the embedding model is loaded, otherwise `503`: `{"ready": false, "database": false, "embedder": true}`
+
 ### `POST /teams`
 Create a new engineering team for the current user.
 - **Request:** `{"name": "Core Payments SRE"}`
-- **Response `201`:** `{"id": "uuid", "name": "Core Payments SRE", "invite_code": "PAY-8492", "role": "admin"}`
+- **Response `201`:** `{"id": "uuid", "name": "Core Payments SRE", "invite_code": "PAY-7K2M-Q9XD", "role": "admin"}`
 
 ### `POST /teams/join`
 Join an existing team via invite code.
-- **Request:** `{"invite_code": "PAY-8492"}`
+- **Request:** `{"invite_code": "PAY-7K2M-Q9XD"}`
 - **Response `200`:** `{"team_id": "uuid", "name": "Core Payments SRE", "role": "member"}`
 
 ### `GET /teams/me`
@@ -43,7 +51,7 @@ Get current user's active team, member count, leader email, and summary metrics.
   {
     "team_id": "uuid",
     "team_name": "Core Payments SRE",
-    "invite_code": "PAY-8492",
+    "invite_code": "PAY-7K2M-Q9XD",
     "member_count": 3,
     "leader_email": "leader@acme.dev",
     "stats": {
@@ -76,6 +84,9 @@ Remove a member from the active team. Only the team leader (`role == "leader"`) 
 - **Response `200`:** `{"status": "removed", "user_id": "uuid"}`
 
 ---
+
+### `POST /teams/me/invite-code`
+Leader only. Replaces the invite code: `{"invite_code": "PAY-X3HD-8WTN"}`. Removing a member does the same.
 
 ## 2. Services Registry
 ### `GET /services`
@@ -190,6 +201,7 @@ Append a manual timeline note (used from both Web and Flutter Mobile).
 - **Response `201`:** Updated timeline event.
 
 ### `POST /incidents/{incident_id}/resolve`
+Returns `409` when the incident is already resolved.
 Triggers Agent 3 (Post-Mortem Scribe) to compute MTTR/SLA, generate post-mortem Markdown, and index it into `pgvector`.
 - **Request:**
   ```json

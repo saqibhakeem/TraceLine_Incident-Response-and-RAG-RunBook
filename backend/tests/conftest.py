@@ -1,3 +1,4 @@
+import time
 import uuid
 from typing import Any, Dict, List, Optional
 import jwt
@@ -247,5 +248,6 @@ def create_token(user_id: str, email: str = "test@example.com") -> str:
         "email": email,
         "aud": "authenticated",
         "role": "authenticated",
+        "exp": int(time.time()) + 3600,
     }
     return jwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")

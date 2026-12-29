@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import re
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from supabase import Client
@@ -11,10 +14,19 @@ from app.schemas.auth import TenantContext
 from app.schemas.document import DocumentChunkResponse, DocumentResponse, DocumentUploadResponse
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+logger = logging.getLogger(__name__)
 
 ALLOWED_EXTENSIONS = {"md", "txt", "pdf"}
 ALLOWED_DOC_TYPES = {"runbook", "architecture", "post_mortem"}
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
+MAX_DOCUMENTS = 25
+MAX_CHUNKS = 400
+INSERT_BATCH = 100
+
+
+def _safe_filename(name: str) -> str:
+    base = re.split(r"[\\/]", name)[-1]
+    return re.sub(r"[^\w .()-]", "_", base).strip()[-150:] or "document.txt"
 
 
 @router.post(
@@ -30,7 +42,7 @@ async def upload_document(
     tenant: TenantContext = Depends(get_current_tenant),
     client: Client = Depends(get_supabase_client),
 ) -> DocumentUploadResponse:
-    filename = file.filename or "unknown.txt"
+    filename = _safe_filename(file.filename or "unknown.txt")
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
@@ -44,7 +56,7 @@ async def upload_document(
             detail=f"Invalid doc_type '{doc_type}'. Allowed types: {sorted(list(ALLOWED_DOC_TYPES))}.",
         )
 
-    content = await file.read()
+    content = await file.read(MAX_FILE_SIZE_BYTES + 1)
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
             status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
@@ -53,12 +65,13 @@ async def upload_document(
 
     existing_docs = (
         client.table("documents")
-        .select("id", count="exact")
+        .select("id, doc_type")
         .eq("team_id", tenant.team_id)
         .execute()
     )
-    doc_count = existing_docs.count if existing_docs.count is not None else len(existing_docs.data or [])
-    if doc_count >= 25:
+    # Generated post-mortems must not use up the space for runbooks
+    doc_count = sum(d.get("doc_type") != "post_mortem" for d in existing_docs.data or [])
+    if doc_count >= MAX_DOCUMENTS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Team document limit (25) reached. Delete unused documents before uploading more.",
@@ -81,11 +94,19 @@ async def upload_document(
             )
         service_name = svc_res.data[0]["name"]
 
-    chunks = chunk_document(file_bytes=content, filename=filename, service_name=service_name)
+    try:
+        chunks = await asyncio.to_thread(chunk_document, content, filename, service_name)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This file could not be read. It may be damaged or password-protected.")
     if not chunks:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Document contains no extractable text.",
+        )
+    if len(chunks) > MAX_CHUNKS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"This document is too long ({len(chunks)} sections, the limit is {MAX_CHUNKS}). Split it into smaller files.",
         )
 
     embedder = get_embedder()
@@ -128,7 +149,13 @@ async def upload_document(
         for c, emb in zip(chunks, embeddings)
     ]
 
-    client.table("document_chunks").insert(chunk_rows).execute()
+    try:
+        for i in range(0, len(chunk_rows), INSERT_BATCH):
+            client.table("document_chunks").insert(chunk_rows[i : i + INSERT_BATCH]).execute()
+    except Exception:
+        logger.exception("Could not store document sections")
+        client.table("documents").delete().eq("id", document_id).eq("team_id", tenant.team_id).execute()
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="The document could not be saved. Try again in a minute.")
 
     return DocumentUploadResponse(
         document_id=document_id,

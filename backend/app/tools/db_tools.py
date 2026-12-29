@@ -1,4 +1,5 @@
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Optional, Set
 from supabase import Client
 
 
@@ -26,6 +27,13 @@ def lookup_service_registry(
     return matched if matched else services
 
 
+COMMON_WORDS = {"error", "failed", "failure", "service", "incident", "alert", "the", "and", "for", "with", "from", "not", "was", "are"}
+
+
+def _words(text: str) -> Set[str]:
+    return {w for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in COMMON_WORDS}
+
+
 def query_past_incidents(
     client: Client,
     team_id: str,
@@ -37,7 +45,8 @@ def query_past_incidents(
         .select("id, title, service_name, error_signature, mitigation_json, postmortem_md")
         .eq("team_id", team_id)
         .eq("status", "RESOLVED")
-        .limit(5)
+        .order("detected_at", desc=True)
+        .limit(50)
     )
 
     if service_name:
@@ -46,8 +55,14 @@ def query_past_incidents(
     res = query.execute()
     incidents = res.data or []
 
+    wanted = _words(error_signature or "")
+    if wanted:
+        scored = [(len(wanted & _words(f"{i['title']} {i.get('error_signature') or ''}")), i) for i in incidents]
+        needed = 2 if len(wanted) > 2 else 1
+        incidents = [i for score, i in sorted(scored, key=lambda pair: -pair[0]) if score >= needed]
+
     matches: List[Dict[str, Any]] = []
-    for inc in incidents:
+    for inc in incidents[:3]:
         mitigation = inc.get("mitigation_json") or {}
         summary = mitigation.get("summary")
         if not summary:

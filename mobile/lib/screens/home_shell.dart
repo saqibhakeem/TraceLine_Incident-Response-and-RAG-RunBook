@@ -1,115 +1,90 @@
 import 'package:flutter/material.dart';
 import '../state/auth_controller.dart';
-import '../theme/app_theme.dart';
+import '../state/theme_controller.dart';
+import 'incident_detail_screen.dart';
 import 'incidents_tab.dart';
 import 'quick_triage_tab.dart';
+import 'runbooks_tab.dart';
 import 'workspace_tab.dart';
 
 class HomeShell extends StatefulWidget {
   final AuthController controller;
+  final ThemeController theme;
 
-  const HomeShell({super.key, required this.controller});
+  const HomeShell({super.key, required this.controller, required this.theme});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _selectedIndex = 0;
+  static const _triageTab = 1;
+  int _tab = 0;
+
+  void _openIncident(String id) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => IncidentDetailScreen(controller: widget.controller, incidentId: id)),
+    );
+  }
+
+  void _triageReady(String id) {
+    final watching = _tab == _triageTab && (ModalRoute.of(context)?.isCurrent ?? true);
+    if (watching) {
+      _openIncident(id);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('Your triage is ready'),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(label: 'Open', onPressed: () => _openIncident(id)),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final teamName = widget.controller.activeTeam?.teamName ?? 'TraceLine';
-    final openCount = widget.controller.activeTeam?.stats.openIncidents ?? 0;
+    final open = widget.controller.incidents.where((i) => i.isOpen).length;
+    Widget incidentsIcon(IconData icon) =>
+        Badge(isLabelVisible: open > 0, label: Text('$open'), child: Icon(icon));
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _tab,
           children: [
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                color: AppColors.obsidian,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Icon(Icons.terminal, color: Colors.white, size: 14),
+            IncidentsTab(
+              controller: widget.controller,
+              active: _tab == 0,
+              onNew: () => setState(() => _tab = _triageTab),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                teamName,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.inkPrimary,
-                ),
-              ),
-            ),
+            QuickTriageTab(controller: widget.controller, onReady: _triageReady),
+            RunbooksTab(controller: widget.controller),
+            WorkspaceTab(controller: widget.controller, theme: widget.theme),
           ],
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: openCount > 0 ? AppColors.sev1Bg : AppColors.resolvedBg,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: openCount > 0
-                      ? AppColors.sev1Border
-                      : AppColors.resolvedBorder,
-                ),
-              ),
-              child: Text(
-                '$openCount OPEN',
-                style: AppTheme.mono(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: openCount > 0
-                      ? AppColors.sev1Text
-                      : AppColors.resolvedText,
-                ),
-              ),
-            ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (index) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _tab = index);
+        },
+        destinations: [
+          NavigationDestination(
+            icon: incidentsIcon(Icons.notifications_none),
+            selectedIcon: incidentsIcon(Icons.notifications),
+            label: 'Incidents',
           ),
+          const NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Triage'),
+          const NavigationDestination(
+            icon: Icon(Icons.description_outlined),
+            selectedIcon: Icon(Icons.description),
+            label: 'Runbooks',
+          ),
+          const NavigationDestination(icon: Icon(Icons.group_outlined), selectedIcon: Icon(Icons.group), label: 'Team'),
         ],
-      ),
-      body: IndexedStack(
-        index: _selectedIndex,
-        children: [
-          IncidentsTab(controller: widget.controller),
-          QuickTriageTab(controller: widget.controller),
-          WorkspaceTab(controller: widget.controller),
-        ],
-      ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: AppColors.border)),
-        ),
-        child: NavigationBar(
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.warning_amber_outlined),
-              selectedIcon: Icon(Icons.warning_amber),
-              label: 'Incidents',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.bolt_outlined),
-              selectedIcon: Icon(Icons.bolt),
-              label: 'Quick Triage',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.workspaces_outlined),
-              selectedIcon: Icon(Icons.workspaces),
-              label: 'Workspace',
-            ),
-          ],
-        ),
       ),
     );
   }

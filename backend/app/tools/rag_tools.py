@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from supabase import Client
@@ -5,6 +6,12 @@ from supabase import Client
 from app.rag.chunker import chunk_document
 from app.rag.embedder import get_embedder
 from app.rag.retriever import retrieve_relevant_chunks
+
+logger = logging.getLogger(__name__)
+
+
+class AlreadyResolvedError(Exception):
+    pass
 
 
 async def search_team_knowledge_base(
@@ -28,6 +35,7 @@ async def search_team_knowledge_base(
             "similarity": c.similarity,
             "content": c.content,
             "service_name": c.service_name,
+            "doc_type": c.doc_type,
         }
         for c in chunks
     ]
@@ -44,7 +52,7 @@ async def finalize_and_index_postmortem(
 ) -> int:
     resolved_at = datetime.now(timezone.utc).isoformat()
 
-    (
+    saved = (
         client.table("incidents")
         .update({
             "status": "RESOLVED",
@@ -55,6 +63,7 @@ async def finalize_and_index_postmortem(
         })
         .eq("id", incident_id)
         .eq("team_id", team_id)
+        .eq("status", "OPEN")
         .execute()
     )
 
@@ -64,7 +73,19 @@ async def finalize_and_index_postmortem(
         "author_email": "scribe@traceline.dev",
         "note": "Incident marked RESOLVED. Post-mortem generated and indexed into knowledge base.",
     }).execute()
+    # Two people can press resolve at the same moment, only the first one counts
+    if not saved.data:
+        raise AlreadyResolvedError
 
+    # The incident is already resolved here, so a failed index must not turn into an error for the engineer
+    try:
+        return await _index_postmortem(client, team_id, incident_id, postmortem_md, service_name)
+    except Exception:
+        logger.exception("Post-mortem was saved but not indexed")
+        return 0
+
+
+async def _index_postmortem(client: Client, team_id: str, incident_id: str, postmortem_md: str, service_name: str) -> int:
     filename = f"postmortem-{incident_id[:8]}.md"
     chunks = chunk_document(
         file_bytes=postmortem_md.encode("utf-8"),
