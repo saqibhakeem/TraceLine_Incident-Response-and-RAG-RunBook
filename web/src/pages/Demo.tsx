@@ -40,7 +40,7 @@ export const Demo: React.FC = () => {
               >
                 <span className="block font-medium">{demoNames[incident.id] ?? incident.id}</span>
                 <span className={`block text-[13px] ${active ? "opacity-75" : "text-ink-faint"}`}>
-                  {incident.plan.runbook_found ? `${incident.plan.steps.length} steps in ${incident.seconds}s` : "No matching runbook"}
+                  {incident.plan.runbook_found ? `${incident.plan.steps.length} ${incident.plan.steps.length === 1 ? "step" : "steps"} in ${incident.seconds}s` : "No matching runbook"}
                 </span>
               </button>
             );

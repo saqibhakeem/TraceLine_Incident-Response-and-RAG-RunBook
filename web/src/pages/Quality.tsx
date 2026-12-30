@@ -42,6 +42,7 @@ export const Quality: React.FC = () => {
             {shownRuns.map((run, i) => (
               <th key={i} scope="col" className="pb-3 pl-6 text-right font-medium whitespace-nowrap">
                 {longDate(run.date)}
+                {shownRuns.filter((other) => other.date === run.date).length > 1 && <span className="block font-normal">{run.time}</span>}
               </th>
             ))}
           </tr>

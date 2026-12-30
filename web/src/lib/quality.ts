@@ -17,6 +17,7 @@ export interface Problem {
 
 export interface QualityRun {
   date: string;
+  time: string;
   threshold: number;
   cases: number;
   failed: number;

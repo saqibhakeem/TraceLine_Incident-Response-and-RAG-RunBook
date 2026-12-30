@@ -155,3 +155,18 @@ def test_limit_message_is_clear_and_hides_provider_details(client, groq):
     response = client.post("/api/v1/incidents/triage", headers=headers, json={"raw_log": "ERROR something broke"})
     assert response.status_code == 503
     assert "usage limit" in response.json()["detail"] and "org_secret" not in response.text
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "redis-cluster node 10.0.3.7:6379 unresponsive, hardware memory errors in dmesg, cluster_state:fail",
+        "replica lag 48213 seconds and growing on db-2",
+        "node went away, 0 of 3 brokers left",
+    ],
+)
+def test_log_reader_keeps_an_unusual_line_in_a_long_log(problem):
+    lines = [f"2026-12-04T09:{i % 60:02}:00Z api-{i:04x} INFO GET /v1/{('cart', 'orders', 'users')[i % 3]} 200 {i % 90}ms" for i in range(600)]
+    lines.insert(270, problem)
+    short = condense_log("\n".join(lines))
+    assert problem in short and len(short) < MAX_CHARS

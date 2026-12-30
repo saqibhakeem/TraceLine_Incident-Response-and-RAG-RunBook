@@ -47,6 +47,7 @@ def summary(path, cases):
             problems.append({"id": r["id"], "log": case["log"], "refusal_expected": not expects_fix(case), "extra_commands": extra, "missing_main_fix": missing})
     return {
         "date": path.stem[:10],
+        "time": f"{path.stem[11:13]}:{path.stem[13:15]}",
         "threshold": data["threshold"],
         "cases": len(done),
         "failed": len(data["rows"]) - len(done),

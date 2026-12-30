@@ -37,10 +37,11 @@
 - [x] **T-22:** One model call per agent, model swap on Groq limits, long-log reader.
 - [x] **T-23:** 40-incident test set, scorer, and search check in GitHub Actions.
 - [x] **T-24:** Public `/demo` and `/quality` pages.
-- [ ] **T-25:** Run the full set on the new prompts, publish the results, and compare with 2026-12-29.
+- [x] **T-25:** Run the full set on the new prompts, publish the results, and compare with 2026-12-29.
 - [x] **T-26:** Security pass: database write lock, invite codes, limits, secret removal, session renewal (`docs/Security.md`).
 - [x] **T-27:** Reliability and web pass: error screens, phone layout, first-run setup, security headers.
-- [ ] **T-28:** Run `docs/migrations/2026-12-29-lock-direct-writes.sql` in Supabase.
+- [x] **T-28:** Run `docs/migrations/2026-12-29-lock-direct-writes.sql` in Supabase.
 - [x] **T-29:** Use `POST /auth/refresh` in the mobile app.
 - [x] **T-30:** Web redesign: incident page, SLA clock, dark mode, search, runbook coverage.
 - [ ] **T-31:** Mobile redesign to match the web app: code and tests are written, still to be checked on a phone.
+- [x] **T-32:** Log shortener keeps unusual lines (`log_reader.py`), found by the `long-redis-node-lock` test. Latest run: 40 of 40 correct, 4 extra commands.
