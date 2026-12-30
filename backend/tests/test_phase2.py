@@ -2,7 +2,7 @@ import io
 import uuid
 import pytest
 from app.rag.chunker import chunk_document
-from app.rag.retriever import retrieve_relevant_chunks
+from app.rag.retriever import SIMILARITY_THRESHOLD, retrieve_relevant_chunks
 from tests.conftest import create_token
 
 
@@ -191,7 +191,7 @@ async def test_retriever_similarity_threshold_and_fallback(mock_supabase):
         "similarity": 0.88,
     })
 
-    # Low similarity chunk (< 0.45 threshold)
+    # Low similarity chunk (below the threshold)
     mock_supabase.store["document_chunks"].append({
         "id": str(uuid.uuid4()),
         "document_id": doc_id,
@@ -216,7 +216,7 @@ async def test_retriever_similarity_threshold_and_fallback(mock_supabase):
     })
 
     # Query with service_name="postgres-primary"
-    # postgres-primary has only 1 chunk >= 0.45 -> triggers fallback to team-wide search!
+    # postgres-primary has only 1 chunk above the threshold -> triggers fallback to team-wide search!
     results = await retrieve_relevant_chunks(
         query="database connection saturated",
         team_id=team_id,
@@ -225,10 +225,10 @@ async def test_retriever_similarity_threshold_and_fallback(mock_supabase):
         match_count=5,
     )
 
-    # Low similarity chunk (< 0.45) must be filtered out
-    assert all(r.similarity >= 0.45 for r in results)
+    # Low similarity chunk must be filtered out
+    assert all(r.similarity >= SIMILARITY_THRESHOLD for r in results)
 
-    # Fallback retrieved the general chunk too because postgres-primary had only 1 result >= 0.45
+    # Fallback retrieved the general chunk too because postgres-primary had only 1 result above the threshold
     assert len(results) == 2
     assert any(r.service_name == "general" for r in results)
 

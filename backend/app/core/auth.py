@@ -41,40 +41,23 @@ async def get_current_user(
     email: str = ""
     user_metadata: Dict[str, Any] = {}
 
-    # Strategy 1: Decode HS256 using configured SUPABASE_JWT_SECRET (covers both /auth/* and Supabase OAuth JWTs)
-    has_configured_secret = bool(
-        settings.SUPABASE_JWT_SECRET and "your_supabase" not in settings.SUPABASE_JWT_SECRET
-    )
-    if has_configured_secret:
+    # The development secret is public, so it is accepted only when no live Supabase project is connected
+    secret = settings.SUPABASE_JWT_SECRET.strip() if settings.has_jwt_secret else ""
+    if not secret and not settings.is_live_supabase:
+        secret = DEFAULT_DEV_JWT_SECRET
+    if secret:
         try:
             payload = jwt.decode(
                 token,
-                settings.SUPABASE_JWT_SECRET,
+                secret,
                 algorithms=["HS256"],
-                options={"verify_aud": False},
+                audience="authenticated",
+                options={"require": ["exp", "sub"]},
             )
-            user_id = payload.get("sub")
-            email = payload.get("email", "")
-            meta = payload.get("user_metadata")
-            if isinstance(meta, dict):
-                user_metadata = meta
-        except jwt.PyJWTError:
-            user_id = None
-
-    # Strategy 2: Only allow development JWT secret when SUPABASE_JWT_SECRET is not configured
-    if not user_id and not has_configured_secret:
-        try:
-            payload = jwt.decode(
-                token,
-                DEFAULT_DEV_JWT_SECRET,
-                algorithms=["HS256"],
-                options={"verify_aud": False},
-            )
-            user_id = payload.get("sub")
-            email = payload.get("email", "")
-            meta = payload.get("user_metadata")
-            if isinstance(meta, dict):
-                user_metadata = meta
+            user_id = payload["sub"]
+            email = payload.get("email") or ""
+            if isinstance(payload.get("user_metadata"), dict):
+                user_metadata = payload["user_metadata"]
         except jwt.PyJWTError:
             user_id = None
 

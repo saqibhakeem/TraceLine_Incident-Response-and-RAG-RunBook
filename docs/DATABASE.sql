@@ -133,23 +133,35 @@ ALTER TABLE document_chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE incidents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE incident_events ENABLE ROW LEVEL SECURITY;
 
+-- Users may only read rows of their own teams. All writes go through the API with the service role key.
 CREATE POLICY "Members see own memberships" ON team_members
-    FOR ALL USING (user_id = auth.uid());
+    FOR SELECT TO authenticated USING (user_id = auth.uid());
 
 CREATE POLICY "Members see own teams" ON teams
-    FOR SELECT USING (id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+    FOR SELECT TO authenticated USING (id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
 
 CREATE POLICY "Team isolation services" ON services
-    FOR ALL USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+    FOR SELECT TO authenticated USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
 
 CREATE POLICY "Team isolation documents" ON documents
-    FOR ALL USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+    FOR SELECT TO authenticated USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
 
 CREATE POLICY "Team isolation chunks" ON document_chunks
-    FOR ALL USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+    FOR SELECT TO authenticated USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
 
 CREATE POLICY "Team isolation incidents" ON incidents
-    FOR ALL USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+    FOR SELECT TO authenticated USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
 
 CREATE POLICY "Team isolation incident_events" ON incident_events
-    FOR ALL USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+    FOR SELECT TO authenticated USING (team_id IN (SELECT team_id FROM team_members WHERE user_id = auth.uid()));
+
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE
+    ON teams, team_members, services, documents, document_chunks, incidents, incident_events
+    FROM anon, authenticated;
+
+-- 10. Indexes
+CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team_id);
+CREATE INDEX IF NOT EXISTS idx_documents_team ON documents(team_id);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_document ON document_chunks(document_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_team_detected ON incidents(team_id, detected_at DESC);
+CREATE INDEX IF NOT EXISTS idx_incident_events_incident ON incident_events(incident_id, created_at);

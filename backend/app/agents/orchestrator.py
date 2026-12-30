@@ -3,9 +3,11 @@ import time
 from typing import Awaitable, Callable, Optional
 from supabase import Client
 
+from app.agents.log_reader import condense_log
 from app.agents.researcher_agent import run_researcher_agent
 from app.agents.scribe_agent import run_scribe_agent
 from app.agents.triage_agent import run_triage_agent
+from app.core.redact import redact_secrets
 from app.schemas.incident import (
     AgentTrace,
     IncidentSummary,
@@ -13,6 +15,7 @@ from app.schemas.incident import (
     TriageResponse,
 )
 from app.tools.db_tools import create_incident_record
+from app.tools.rag_tools import AlreadyResolvedError
 
 
 async def triage_and_mitigate(
@@ -23,15 +26,11 @@ async def triage_and_mitigate(
     author_email: str = "system@traceline.dev",
     on_trace: Optional[Callable[[AgentTrace], Awaitable[None]]] = None,
 ) -> TriageResponse:
-    bounded_log = (
-        f"{raw_log[:2000]}\n...[truncated {len(raw_log) - 4000} chars]...\n{raw_log[-2000:]}"
-        if len(raw_log) > 4000
-        else raw_log
-    )
+    raw_log = redact_secrets(raw_log)
 
     # 1. Triage Agent
     triage_report, triage_traces = await run_triage_agent(
-        raw_log=bounded_log,
+        raw_log=condense_log(raw_log),
         team_id=team_id,
         client=client,
         service_id_hint=service_id_hint,
@@ -108,7 +107,7 @@ async def resolve_incident_workflow(
 ) -> ResolveResponse:
     inc_res = (
         client.table("incidents")
-        .select("id, title, service_id, service_name, severity, error_signature, detected_at, triage_json, mitigation_json")
+        .select("id, title, status, service_id, service_name, severity, error_signature, detected_at, triage_json, mitigation_json")
         .eq("id", incident_id)
         .eq("team_id", team_id)
         .limit(1)
@@ -119,10 +118,12 @@ async def resolve_incident_workflow(
         raise ValueError("Incident not found or does not belong to team.")
 
     incident = inc_res.data[0]
+    if incident.get("status") == "RESOLVED":
+        raise AlreadyResolvedError
     return await run_scribe_agent(
         incident=incident,
-        root_cause=root_cause,
-        resolution_steps=resolution_steps,
+        root_cause=redact_secrets(root_cause),
+        resolution_steps=redact_secrets(resolution_steps),
         team_id=team_id,
         client=client,
     )

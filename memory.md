@@ -52,13 +52,26 @@
   - Continue with Google OAuth: updated `backend/app/core/auth.py` and `backend/app/schemas/auth.py` (`AuthenticatedUser.display_name`) to cleanly extract `user_metadata` from Supabase OAuth HS256 JWTs and added `GET /api/v1/auth/me`; added `signInWithGoogle()` and `supabase.auth.onAuthStateChange` hydration in `web/src/context/AuthContext.tsx` with a light-mode Google OAuth button in `web/src/pages/Login.tsx`; added `supabase_flutter` conditional initialization (`SUPABASE_URL` / `SUPABASE_ANON_KEY` `--dart-define`), Android deep-link intent filter (`io.supabase.traceline://login-callback/`), `signInWithGoogle()` in `mobile/lib/state/auth_controller.dart`, and matching Google button in `mobile/lib/screens/login_screen.dart`.
 - **Testing:** 20 automated backend tests in `backend/tests/` (`pytest`, including `test_team_roster.py`, `test_rate_limit.py`, and auth/OAuth security regression tests), 5/5 end-to-end evals (`backend/scripts/run_evals.py`), `npm.cmd run build` in `web/`, and 3 Flutter tests in `mobile/test/widget_test.dart` passing cleanly.
 
+- **Quality pass (2026-12-29):**
+  - Measured the similarity cut-off: `0.45` let every unrelated incident through, now `0.70` in `retriever.py`.
+  - Added `guardrails.py`, which removes commands and citations that are not in a retrieved runbook.
+  - Replaced the tool-calling loops with concurrent lookups in code and one model call per agent. `groq_client.py` swaps models on a limit and raises `AILimitError`, returned as `503`.
+  - Added `log_reader.py` for long logs, `backend/evals/` (40 incidents, scorer, results), a search check in CI, and public `/demo` and `/quality` pages fed by `web/src/data/quality.json`.
+  - Security: read-only RLS (`docs/migrations/2026-12-29-lock-direct-writes.sql`, must be run in Supabase), random invite codes, per-account limits, `redact.py`, `http_guard.py`, strict JWT checks, `/auth/refresh`.
+  - Reliability: resolve counts once, failed uploads leave nothing behind, SSE keep-alive, `/health/ready`, pinned requirements.
+  - Web: `Dialog.tsx`, `ErrorBoundary.tsx`, `session.ts`, sample runbooks button, phone layout, security headers in `vercel.json`.
+  - UI redesign: color tokens and dark mode (`index.css`), incident page at `/incidents/:id` with `SlaClock.tsx`, `TriageContext.tsx` keeps a triage running across pages, `CommandPalette.tsx`, `StepList.tsx`, `DocumentViewer.tsx`, runbook coverage in `KnowledgeHub.tsx`. Rules in `docs/Design.md`.
+  - Mobile renews its session through `/auth/refresh` (`api_client.dart`, `session_renewal_test.dart`).
+  - Mobile redesign: `Palette` tokens with dark mode, `sla_clock.dart`, runbooks tab, `document_screen.dart`, `resolve_screen.dart`, triage over the SSE stream. Plain http is allowed only in debug and profile builds. Tests: `widget_test.dart`, `logic_test.dart`, `session_renewal_test.dart`.
+  - Eval run 2026-12-31 00:42 on the shipping code: 40 of 40 correct, main fix 18 of 18, 0 invented commands, 4 extra commands, median 1.8s, 1,923 tokens per incident.
+
 ## Locked Architectural Decisions
 1. **Product Domain:** DevOps / SRE Incident Response & Post-Mortem SaaS ("TraceLine").
-2. **Multi-Tenancy Model:** Team-based isolation (`team_id`). Every user belongs to a team (created on signup or joined via 8-character `invite_code`). Every SQL query and `pgvector` similarity search filters strictly by `team_id`.
+2. **Multi-Tenancy Model:** Team-based isolation (`team_id`). Every user belongs to a team (created on signup or joined via random `invite_code`). Every SQL query and `pgvector` similarity search filters strictly by `team_id`.
 3. **Embedding Strategy:** Local `fastembed` with `BAAI/bge-small-en-v1.5` (384 dimensions) running inside FastAPI to avoid external embedding rate limits and keep hosting free.
 4. **LLM Provider:** Groq Free API via `AsyncGroq`:
    - `openai/gpt-oss-20b` for fast structured log parsing (Agent 1).
-   - `openai/gpt-oss-120b` for RAG synthesis, tool calling, and post-mortem generation (Agents 2 and 3), with automated fallback to `openai/gpt-oss-20b` on HTTP 429 or quota limit.
+   - `openai/gpt-oss-120b` for RAG synthesis and post-mortem generation (Agents 2 and 3). Either model takes over from the other on HTTP 429.
 5. **Closed-Loop RAG:** Resolving an incident triggers Agent 3 to generate a structured Post-Mortem Markdown document, save it to SQL, and automatically chunk + embed it back into `document_chunks` with `doc_type = 'post_mortem'`.
 
 ## Directory Conventions
@@ -66,7 +79,7 @@
 - `backend/app/tools/` -> `db_tools.py`, `rag_tools.py`, `metrics_tools.py`
 - `backend/app/rag/` -> `chunker.py`, `embedder.py`, `retriever.py`
 - `backend/app/api/` -> `auth.py`, `teams.py`, `services.py`, `documents.py`, `incidents.py`
-- `web/src/pages/` -> `Login.tsx`, `WarRoom.tsx`, `KnowledgeHub.tsx`, `IncidentsArchive.tsx`
+- `web/src/pages/` -> `Login.tsx`, `WarRoom.tsx`, `KnowledgeHub.tsx`, `IncidentsArchive.tsx`, `IncidentPage.tsx`, `Demo.tsx`, `Quality.tsx`
 - `web/src/components/` -> `Navbar.tsx`
 
 ## Known Constraints

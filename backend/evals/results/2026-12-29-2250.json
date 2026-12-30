@@ -1,0 +1,1458 @@
+{
+ "threshold": 0.7,
+ "models": {
+  "openai/gpt-oss-20b": 99,
+  "openai/gpt-oss-120b": 97
+ },
+ "rows": [
+  {
+   "id": "pg-slots",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 10.3,
+   "tokens": 8503,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "PostgreSQL connection limit reached error FATAL remaining connection slots are reserved for non-replication superuser connections",
+    "How to increase max_connections in PostgreSQL 16",
+    "Diagnose and fix psycopg2 OperationalError connection slots exhausted"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Diagnose and mitigate PostgreSQL connection exhaustion by identifying offending clients and reloading PgBouncer pooler configuration.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "List top offending clients holding active connections to identify potential leaks or long-running queries.",
+      "command": "SELECT pid, usename, client_addr, state, query, age(clock_timestamp(), query_start) FROM pg_stat_activity WHERE state != 'idle' ORDER BY query_start ASC LIMIT 15;",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Diagnostic Procedures",
+       "similarity": 0.7317
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If PgBouncer connection saturation is observed, reload its configuration to free up pool slots.",
+      "command": "pgbouncer -R -u postgres /etc/pgbouncer/pgbouncer.ini",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7396
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Diagnose and mitigate PostgreSQL connection exhaustion by identifying offending clients and reloading PgBouncer pooler configuration.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "List top offending clients holding active connections to identify potential leaks or long-running queries.",
+      "command": "SELECT pid, usename, client_addr, state, query, age(clock_timestamp(), query_start) FROM pg_stat_activity WHERE state != 'idle' ORDER BY query_start ASC LIMIT 15;",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Diagnostic Procedures",
+       "similarity": 0.7317
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If PgBouncer connection saturation is observed, reload its configuration to free up pool slots.",
+      "command": "pgbouncer -R -u postgres /etc/pgbouncer/pgbouncer.ini",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7616
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "pg-idle-tx",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 9.7,
+   "tokens": 7455,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-3",
+   "queries": [
+    "PostgreSQL idle in transaction session timeout",
+    "PostgreSQL pool wait time 28s",
+    "Troubleshooting idle transactions in PostgreSQL"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Mitigate idle-in-transaction sessions that are exhausting the PostgreSQL connection pool by diagnosing connection states, identifying offending clients, terminating long‑running idle‑in‑transaction sessions, and reloading PgBouncer if needed.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Inspect the distribution of connection states to see how many sessions are idle in transaction and other states.",
+      "command": "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Diagnostic Procedures",
+       "similarity": 0.7889
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "List the top client connections that are holding idle or long‑running sessions to pinpoint the sources of pool pressure.",
+      "command": "SELECT pid, usename, client_addr, state, query, age(clock_timestamp(), query_start) FROM pg_stat_activity WHERE state != 'idle' ORDER BY query_start ASC LIMIT 15;",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Diagnostic Procedures",
+       "similarity": 0.7675
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "Terminate idle‑in‑transaction connections that have been open for more than five minutes to free pool slots.",
+      "command": "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle in transaction' AND age(clock_timestamp(), state_change) > interval '5 minutes';",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7914
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "If connection saturation persists (e.g., PgBouncer is full), reload PgBouncer configuration to reset pool state.",
+      "command": "pgbouncer -R -u postgres /etc/pgbouncer/pgbouncer.ini",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7103
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Mitigate idle-in-transaction sessions that are exhausting the PostgreSQL connection pool by diagnosing connection states, identifying offending clients, terminating long‑running idle‑in‑transaction sessions, and reloading PgBouncer if needed.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Inspect the distribution of connection states to see how many sessions are idle in transaction and other states.",
+      "command": "SELECT state, count(*) FROM pg_stat_activity GROUP BY state;",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Diagnostic Procedures",
+       "similarity": 0.7889
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "List the top client connections that are holding idle or long‑running sessions to pinpoint the sources of pool pressure.",
+      "command": "SELECT pid, usename, client_addr, state, query, age(clock_timestamp(), query_start) FROM pg_stat_activity WHERE state != 'idle' ORDER BY query_start ASC LIMIT 15;",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Diagnostic Procedures",
+       "similarity": 0.7675
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "Terminate idle‑in‑transaction connections that have been open for more than five minutes to free pool slots.",
+      "command": "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state = 'idle in transaction' AND age(clock_timestamp(), state_change) > interval '5 minutes';",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7914
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "If connection saturation persists (e.g., PgBouncer is full), reload PgBouncer configuration to reset pool state.",
+      "command": "pgbouncer -R -u postgres /etc/pgbouncer/pgbouncer.ini",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7103
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "pg-pgbouncer",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 22.6,
+   "tokens": 6134,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "PgBouncer query_wait_timeout cause",
+    "PgBouncer pool saturation mitigation",
+    "PgBouncer max connections tuning"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Reload PgBouncer pooler configuration to clear connection saturation for the orders database.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Reload PgBouncer pooler configurations to reset saturated connections",
+      "command": "pgbouncer -R -u postgres /etc/pgbouncer/pgbouncer.ini",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7915
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Reload PgBouncer pooler configuration to clear connection saturation for the orders database.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Reload PgBouncer pooler configurations to reset saturated connections",
+      "command": "pgbouncer -R -u postgres /etc/pgbouncer/pgbouncer.ini",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Connection Exhaustion Mitigation",
+       "similarity": 0.7915
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "pg-primary-down",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 28.8,
+   "tokens": 5694,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "PostgreSQL primary health check connection refused",
+    "PostgreSQL primary down network partition troubleshooting",
+    "PostgreSQL replica healthy but primary unreachable"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Promote a new primary and restart PostgreSQL service after consecutive health‑check failures indicating the primary is unresponsive.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "If the primary node is unresponsive and health checks have failed for 60 seconds, trigger a failover by creating the promotion trigger file and restart the PostgreSQL service.",
+      "command": "touch /var/lib/postgresql/data/promote.trigger\nsystemctl restart postgresql@16-main",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Primary Node Failover",
+       "similarity": 0.7596
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Promote a new primary and restart PostgreSQL service after consecutive health‑check failures indicating the primary is unresponsive.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "If the primary node is unresponsive and health checks have failed for 60 seconds, trigger a failover by creating the promotion trigger file and restart the PostgreSQL service.",
+      "command": "touch /var/lib/postgresql/data/promote.trigger\nsystemctl restart postgresql@16-main",
+      "citation": {
+       "source_file": "postgres-runbook.md",
+       "section_title": "Primary Node Failover",
+       "similarity": 0.7596
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "redis-oom",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 36.4,
+   "tokens": 8552,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "Redis OOM command not allowed when used memory > maxmemory troubleshooting",
+    "How to increase maxmemory in Redis 7",
+    "Redis memory eviction policies and OOM errors"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Mitigate Redis OOM by adjusting eviction policy, purging memory, cleaning up runaway keys, and failing over the node if needed.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Set eviction policy to allkeys-lru and purge memory to reclaim space when usage exceeds maxmemory threshold.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.801
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "Delete potentially runaway temporary queue keys that may be consuming excess memory.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7569
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "If the node remains unresponsive or memory lockup persists, initiate a cluster failover takeover.",
+      "command": "redis-cli cluster failover takeover",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Cluster Node Failover",
+       "similarity": 0.723
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Mitigate Redis OOM by adjusting eviction policy, purging memory, cleaning up runaway keys, and failing over the node if needed.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Set eviction policy to allkeys-lru and purge memory to reclaim space when usage exceeds maxmemory threshold.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.801
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "Delete potentially runaway temporary queue keys that may be consuming excess memory.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7569
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "If the node remains unresponsive or memory lockup persists, initiate a cluster failover takeover.",
+      "command": "redis-cli cluster failover takeover",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Cluster Node Failover",
+       "similarity": 0.723
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "redis-evictions",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 35.5,
+   "tokens": 7914,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "Redis eviction policy tuning best practices",
+    "How to increase Redis maxmemory without downtime",
+    "Diagnosing Redis hit rate drop and memory usage"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Mitigate Redis eviction spikes by diagnosing memory usage, adjusting eviction policy, purging memory, and cleaning large or unbounded keys.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Check current memory usage, hit rate, and client counts.",
+      "command": "redis-cli info memory\nredis-cli info stats",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.8344
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If memory usage exceeds 92% of maxmemory, switch eviction policy to allkeys-lru and purge memory.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7216
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "Inspect for large keys and slow operations that may be causing memory pressure.",
+      "command": "redis-cli --bigkeys\nredis-cli slowlog get 20",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7117
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "Delete unbounded temporary queue keys that may be consuming memory.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7053
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Mitigate Redis eviction spikes by diagnosing memory usage, adjusting eviction policy, purging memory, and cleaning large or unbounded keys.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Check current memory usage, hit rate, and client counts.",
+      "command": "redis-cli info memory\nredis-cli info stats",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.8344
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If memory usage exceeds 92% of maxmemory, switch eviction policy to allkeys-lru and purge memory.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7947
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "Inspect for large keys and slow operations that may be causing memory pressure.",
+      "command": "redis-cli --bigkeys\nredis-cli slowlog get 20",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7117
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "Delete unbounded temporary queue keys that may be consuming memory.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7385
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "redis-temp-queue",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 22.7,
+   "tokens": 7053,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "Redis memory usage high due to missing TTL on keys",
+    "How to set TTL for Redis keys in worker-import",
+    "Redis namespace temp:queue memory cleanup strategies"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Mitigate runaway memory growth in the temp:queue:* namespace by diagnosing key usage, deleting unbounded keys, and adjusting eviction settings as outlined in the Redis cache runbook.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Inspect large key patterns and recent slow operations to confirm the source of memory pressure.",
+      "command": "redis-cli --bigkeys\nredis-cli slowlog get 20",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7729
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "Delete all keys in the unbounded temp:queue:* namespace to reclaim memory immediately.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.788
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "If memory usage remains high, switch to a volatile eviction policy and purge memory caches.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7713
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Mitigate runaway memory growth in the temp:queue:* namespace by diagnosing key usage, deleting unbounded keys, and adjusting eviction settings as outlined in the Redis cache runbook.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Inspect large key patterns and recent slow operations to confirm the source of memory pressure.",
+      "command": "redis-cli --bigkeys\nredis-cli slowlog get 20",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7729
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "Delete all keys in the unbounded temp:queue:* namespace to reclaim memory immediately.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.788
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "If memory usage remains high, switch to a volatile eviction policy and purge memory caches.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7713
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "redis-node-lock",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 34.8,
+   "tokens": 8559,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "Redis cluster node unresponsive hardware memory errors troubleshooting",
+    "Redis cluster failover process when primary node fails",
+    "Diagnosing memory errors in Redis cluster nodes"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Diagnose the unresponsive Redis node, trigger a failover takeover, and reclaim memory to restore cluster health.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Gather current memory usage, hit rate, and client statistics to confirm memory-related issues.",
+      "command": "redis-cli info memory\nredis-cli info stats",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7146
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If the node is locked up due to hardware degradation or unrecoverable memory lockup, force a failover takeover so the replica becomes primary.",
+      "command": "redis-cli cluster failover takeover",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Cluster Node Failover",
+       "similarity": 0.8309
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "When memory usage exceeds the configured maxmemory threshold, switch to an aggressive eviction policy and purge excess memory.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.711
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "If specific temporary queues or corrupted keys are consuming memory, delete them in bulk.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7504
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Diagnose the unresponsive Redis node, trigger a failover takeover, and reclaim memory to restore cluster health.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Gather current memory usage, hit rate, and client statistics to confirm memory-related issues.",
+      "command": "redis-cli info memory\nredis-cli info stats",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7146
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If the node is locked up due to hardware degradation or unrecoverable memory lockup, force a failover takeover so the replica becomes primary.",
+      "command": "redis-cli cluster failover takeover",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Cluster Node Failover",
+       "similarity": 0.8309
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "When memory usage exceeds the configured maxmemory threshold, switch to an aggressive eviction policy and purge excess memory.",
+      "command": "redis-cli config set maxmemory-policy allkeys-lru\nredis-cli memory purge",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.711
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "If specific temporary queues or corrupted keys are consuming memory, delete them in bulk.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7504
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "stripe-signature",
+   "type": "covered",
+   "attempt": 1,
+   "seconds": 26.4,
+   "tokens": 6285,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "How to update Stripe webhook secret in Python webhook handler",
+    "Troubleshooting Stripe SignatureVerificationError after secret rotation",
+    "Best practices for rotating Stripe webhook secrets"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Rollback the webhook secret to the previous valid value, restart the consumer, verify the issue via logs, and replay any failed events from the dead‑letter queue.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Inspect recent consumer logs for signature verification failures to confirm the root cause.",
+      "command": "journalctl -u stripe-consumer.service -n 100 --no-pager | grep -i \"signature verification failed\"",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7171
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "Export the previous active webhook secret to restore correct signature verification.",
+      "command": "export STRIPE_WEBHOOK_SECRET=\"whsec_backup_previous_active_secret\"",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Signature Secret Rollback",
+       "similarity": 0.7959
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "Restart the Stripe consumer service so it picks up the restored secret.",
+      "command": "systemctl restart stripe-consumer.service",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Signature Secret Rollback",
+       "similarity": 0.7959
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "Replay any events that were dead‑lettered while the secret was invalid.",
+      "command": "python -m services.stripe_consumer.replay --queue stripe-dlq --batch-size 200 --max-retries 3",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Dead-Letter Queue Replay",
+       "similarity": 0.711
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Rollback the webhook secret to the previous valid value, restart the consumer, verify the issue via logs, and replay any failed events from the dead‑letter queue.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Inspect recent consumer logs for signature verification failures to confirm the root cause.",
+      "command": "journalctl -u stripe-consumer.service -n 100 --no-pager | grep -i \"signature verification failed\"",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Diagnostics",
+       "similarity": 0.7171
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "Export the previous active webhook secret to restore correct signature verification.",
+      "command": "export STRIPE_WEBHOOK_SECRET=\"whsec_backup_previous_active_secret\"",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Signature Secret Rollback",
+       "similarity": 0.7959
+      }
+     },
+     {
+      "step_number": 3,
+      "action": "Restart the Stripe consumer service so it picks up the restored secret.",
+      "command": "systemctl restart stripe-consumer.service",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Signature Secret Rollback",
+       "similarity": 0.7959
+      }
+     },
+     {
+      "step_number": 4,
+      "action": "Replay any events that were dead‑lettered while the secret was invalid.",
+      "command": "python -m services.stripe_consumer.replay --queue stripe-dlq --batch-size 200 --max-retries 3",
+      "citation": {
+       "source_file": "stripe-webhook-runbook.md",
+       "section_title": "Dead-Letter Queue Replay",
+       "similarity": 0.711
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "stripe-dlq",
+   "type": "covered",
+   "attempt": 1,
+   "error": "Error code: 400 - {'error': {'message': \"Parsing failed. The model generated output that could not be parsed. Please adjust your prompt. See 'failed_generation' for more details.\", 'type': 'invalid_request_error', 'code': 'output_parse_failed', 'failed_generation': 'We have search results. Need also"
+  },
+  {
+   "id": "kafka-rebalance",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 25.9,
+   "tokens": 4072,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "Kafka consumer group coordinator unavailable troubleshooting",
+    "Kafka broker down impact on consumer rebalance",
+    "Kafka consumer rebalance error handling"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "k8s-crashloop",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 43.8,
+   "tokens": 3294,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "kubelet CrashLoopBackOff exit code 137 cause",
+    "container OOM kill exit 137 Kubernetes"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "tls-expired",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 9.2,
+   "tokens": 4108,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "How to renew expired SSL certificate for external partner domain partners.example.com",
+    "Troubleshooting requests.exceptions.SSLError certificate expired"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "nginx-504",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 78.0,
+   "tokens": 4467,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "nginx upstream timeout 504 troubleshooting",
+    "search service timeout connection timed out upstream",
+    "diagnose upstream timeout in nginx"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "disk-full",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 15.1,
+   "tokens": 4296,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "How to free disk space on /var/log/app",
+    "Configure log rotation for app.log",
+    "Troubleshoot OSError No space left on device in Python"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "es-red",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 7.8,
+   "tokens": 4989,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "Elasticsearch cluster health RED unassigned shards",
+    "Elasticsearch primary shard missing cause",
+    "Elasticsearch recover unassigned shards"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No relevant runbook found for Elasticsearch cluster health RED with unassigned primary shards; retrieved runbook pertains to Redis and is unrelated.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": false,
+    "summary": "No relevant runbook found for Elasticsearch cluster health RED with unassigned primary shards; retrieved runbook pertains to Redis and is unrelated.",
+    "steps": [],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "dns-servfail",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 26.6,
+   "tokens": 4335,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-3",
+   "queries": [
+    "DNS SERVFAIL troubleshooting steps",
+    "api.internal.example.com DNS resolution failure",
+    "resolver 10.0.0.2 SERVFAIL cause"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "tf-lock",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 21.5,
+   "tokens": 4235,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-3",
+   "queries": [
+    "ConditionalCheckFailedException acquiring state lock in DynamoDB",
+    "DynamoDB state lock contention CI runner"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "s3-denied",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 21.1,
+   "tokens": 4011,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-3",
+   "queries": [
+    "S3 PutObject AccessDenied troubleshooting",
+    "IAM policy missing PutObject permission",
+    "AWS S3 access denied error resolution"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "oauth-redirect",
+   "type": "not_covered",
+   "attempt": 1,
+   "seconds": 25.6,
+   "tokens": 4228,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "redirect_uri_mismatch OAuth troubleshooting",
+    "frontend release 5.12 login failures",
+    "accounts provider redirect URI mismatch fix"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "mysql-deadlock",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 37.2,
+   "tokens": 4390,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-3",
+   "queries": [
+    "MySQL 1213 deadlock causes",
+    "How to resolve MySQL deadlock 1213",
+    "Optimizing order_items table for concurrency"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "mariadb-connections",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 21.9,
+   "tokens": 5018,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "MariaDB Too many connections error resolution",
+    "How to increase max_connections in MariaDB",
+    "Diagnose high connection usage in MariaDB"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook was found for MariaDB 'Too many connections' error; retrieved content pertains to PostgreSQL and is unrelated.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": false,
+    "summary": "No matching runbook was found for MariaDB 'Too many connections' error; retrieved content pertains to PostgreSQL and is unrelated.",
+    "steps": [],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "mongo-pool",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 24.7,
+   "tokens": 4047,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "MongoServerSelectionError connection pool cleared troubleshooting",
+    "MongoDB waitQueueTimeoutMS exceeded cause",
+    "MongoDB connection pool cleared error resolution"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "memcached-evictions",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 30.2,
+   "tokens": 6333,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "memcached limit_maxbytes reached evictions high",
+    "increase memcached memory limit"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for memcached evictions limit_maxbytes reached.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for memcached evictions limit_maxbytes reached.",
+    "steps": [],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "pg-wraparound",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 25.2,
+   "tokens": 5679,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "PostgreSQL vacuum wraparound prevention steps",
+    "How to check transaction ID wraparound risk in PostgreSQL"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No runbook chunks related to PostgreSQL vacuum wraparound prevention were retrieved. The only available chunk addressed connection exhaustion, which is unrelated to the current issue.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": false,
+    "summary": "No runbook chunks related to PostgreSQL vacuum wraparound prevention were retrieved. The only available chunk addressed connection exhaustion, which is unrelated to the current issue.",
+    "steps": [],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "pg-corrupt-index",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 49.6,
+   "tokens": 3684,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": true
+   },
+   "severity": "SEV-1",
+   "queries": [
+    "PostgreSQL index zero page error",
+    "Recover corrupted index in PostgreSQL",
+    "PostgreSQL index corruption troubleshooting"
+   ],
+   "plan": {
+    "runbook_found": false,
+    "summary": "No matching runbook found for this incident in team documentation. Please upload relevant runbooks in the Knowledge Hub.",
+    "steps": [],
+    "past_incident_matches": []
+   },
+   "draft": null
+  },
+  {
+   "id": "redis-persistence",
+   "type": "similar",
+   "attempt": 1,
+   "seconds": 54.0,
+   "tokens": 5902,
+   "before": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": false
+   },
+   "after": {
+    "invented_commands": 0,
+    "false_citations": 0,
+    "correct": false
+   },
+   "severity": "SEV-2",
+   "queries": [
+    "Redis RDB persistence MISCONF troubleshooting",
+    "Redis disk full error handling",
+    "Redis RDB snapshot failure root cause"
+   ],
+   "plan": {
+    "runbook_found": true,
+    "summary": "Mitigate RDB persistence failure by freeing memory and ensuring node health, following Redis cache runbook procedures.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Delete temporary queue keys to reduce memory pressure, which may allow RDB snapshots to persist.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7077
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If the node is experiencing hardware degradation or memory lockup, trigger a cluster failover to move traffic to a healthy node.",
+      "command": "redis-cli cluster failover takeover",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Cluster Node Failover",
+       "similarity": 0.7037
+      }
+     }
+    ],
+    "past_incident_matches": []
+   },
+   "draft": {
+    "runbook_found": true,
+    "summary": "Mitigate RDB persistence failure by freeing memory and ensuring node health, following Redis cache runbook procedures.",
+    "steps": [
+     {
+      "step_number": 1,
+      "action": "Delete temporary queue keys to reduce memory pressure, which may allow RDB snapshots to persist.",
+      "command": "redis-cli --scan --pattern \"temp:queue:*\" | xargs -L 100 redis-cli del",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Memory Reclamation Procedure",
+       "similarity": 0.7077
+      }
+     },
+     {
+      "step_number": 2,
+      "action": "If the node is experiencing hardware degradation or memory lockup, trigger a cluster failover to move traffic to a healthy node.",
+      "command": "redis-cli cluster failover takeover",
+      "citation": {
+       "source_file": "redis-cache-runbook.md",
+       "section_title": "Cluster Node Failover",
+       "similarity": 0.7037
+      }
+     }
+    ],
+    "past_incident_matches": []
+   }
+  },
+  {
+   "id": "redis-auth",
+   "type": "similar",
+   "attempt": 1,
+   "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_hidden` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at"
+  },
+  {
+   "id": "paypal-signature",
+   "type": "similar",
+   "attempt": 1,
+   "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_hidden` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at"
+  },
+  {
+   "id": "stripe-declines",
+   "type": "similar",
+   "attempt": 1,
+   "error": "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-20b` in organization `org_hidden` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at"
+  }
+ ]
+}

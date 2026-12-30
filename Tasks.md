@@ -31,3 +31,17 @@
 - [x] **T-18:** Deploy FastAPI backend to Render/Railway and React web app to Vercel; verify CORS and live environment variables.
 - [x] **T-19:** Execute all 5 verification tests in `docs/EVALS.md` against the live deployed URL.
 - [x] **T-20:** Write root `README.md` (problem statement, architecture diagram, local setup steps, live link) and record 4-minute demo video before Friday, Dec 4, 11:59 PM.
+
+## Phase 7: Quality Pass (Dec 29)
+- [x] **T-21:** Measure the similarity cut-off and enforce grounding in code (`guardrails.py`).
+- [x] **T-22:** One model call per agent, model swap on Groq limits, long-log reader.
+- [x] **T-23:** 40-incident test set, scorer, and search check in GitHub Actions.
+- [x] **T-24:** Public `/demo` and `/quality` pages.
+- [x] **T-25:** Run the full set on the new prompts, publish the results, and compare with 2026-12-29.
+- [x] **T-26:** Security pass: database write lock, invite codes, limits, secret removal, session renewal (`docs/Security.md`).
+- [x] **T-27:** Reliability and web pass: error screens, phone layout, first-run setup, security headers.
+- [x] **T-28:** Run `docs/migrations/2026-12-29-lock-direct-writes.sql` in Supabase.
+- [x] **T-29:** Use `POST /auth/refresh` in the mobile app.
+- [x] **T-30:** Web redesign: incident page, SLA clock, dark mode, search, runbook coverage.
+- [ ] **T-31:** Mobile redesign to match the web app: code and tests are written, still to be checked on a phone.
+- [x] **T-32:** Log shortener keeps unusual lines (`log_reader.py`), found by the `long-redis-node-lock` test. Latest run: 40 of 40 correct, 4 extra commands.

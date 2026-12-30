@@ -1,14 +1,17 @@
 import asyncio
 import json
-from typing import AsyncGenerator, List, Optional
+import logging
+from typing import AsyncGenerator, List, Optional, Set
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from supabase import Client
 
-from app.agents.orchestrator import resolve_incident_workflow, triage_and_mitigate
+from app.agents.groq_client import AILimitError
+from app.agents.orchestrator import AlreadyResolvedError, resolve_incident_workflow, triage_and_mitigate
 from app.core.auth import get_current_tenant
 from app.core.database import get_supabase_client
 from app.core.rate_limit import rate_limit_by_user
+from app.core.redact import redact_secrets
 from app.schemas.auth import TenantContext
 from app.schemas.incident import (
     AgentTrace,
@@ -23,6 +26,13 @@ from app.schemas.incident import (
 )
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
+logger = logging.getLogger(__name__)
+_running: Set[asyncio.Task] = set()
+
+AI_LIMIT_MESSAGE = "The AI service has reached its usage limit. Your log was not saved. Try again in a few minutes."
+KEEP_ALIVE_SECONDS = 15
+MAX_LISTED = 200
+TRIAGE_FAILED_MESSAGE = "Triage could not finish. Try again, and check the server log if it keeps failing."
 
 
 @router.post(
@@ -44,12 +54,11 @@ async def triage_incident(
             service_id_hint=payload.service_id,
             author_email=tenant.email,
         )
-    except Exception as e:
-        error_detail = str(e)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Triage Pipeline Error: {error_detail}",
-        )
+    except AILimitError:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=AI_LIMIT_MESSAGE)
+    except Exception:
+        logger.exception("Triage failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=TRIAGE_FAILED_MESSAGE)
 
 
 @router.post(
@@ -80,17 +89,27 @@ async def triage_incident_stream(
             )
             event = json.dumps({"type": "result", "data": result.model_dump()})
             await queue.put(f"data: {event}\n\n")
-        except Exception as e:
-            event = json.dumps({"type": "error", "detail": f"Triage Pipeline Error: {str(e)}"})
+        except Exception as exc:
+            limited = isinstance(exc, AILimitError)
+            if not limited:
+                logger.exception("Triage failed")
+            event = json.dumps({"type": "error", "detail": AI_LIMIT_MESSAGE if limited else TRIAGE_FAILED_MESSAGE})
             await queue.put(f"data: {event}\n\n")
         finally:
             await queue.put(None)
 
-    asyncio.create_task(run_pipeline())
+    # Keep a reference, or Python may discard the task before it finishes
+    task = asyncio.create_task(run_pipeline())
+    _running.add(task)
+    task.add_done_callback(_running.discard)
 
     async def event_generator() -> AsyncGenerator[str, None]:
         while True:
-            item = await queue.get()
+            try:
+                item = await asyncio.wait_for(queue.get(), KEEP_ALIVE_SECONDS)
+            except asyncio.TimeoutError:
+                yield ": still working\n\n"
+                continue
             if item is None:
                 break
             yield item
@@ -121,7 +140,7 @@ async def list_incidents(
     if status_filter:
         query = query.eq("status", status_filter.upper())
 
-    res = query.order("detected_at", desc=True).execute()
+    res = query.order("detected_at", desc=True).limit(MAX_LISTED).execute()
     incidents = res.data or []
 
     return [
@@ -235,7 +254,7 @@ async def add_incident_event(
             "incident_id": incident_id,
             "team_id": tenant.team_id,
             "author_email": tenant.email or "engineer@traceline.dev",
-            "note": payload.note.strip(),
+            "note": redact_secrets(payload.note.strip()),
         })
         .execute()
     )
@@ -257,7 +276,12 @@ async def add_incident_event(
     )
 
 
-@router.post("/{incident_id}/resolve", response_model=ResolveResponse, status_code=status.HTTP_200_OK)
+@router.post(
+    "/{incident_id}/resolve",
+    response_model=ResolveResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit_by_user(max_requests=12, window_seconds=60))],
+)
 async def resolve_incident(
     incident_id: str,
     payload: ResolveRequest,
@@ -277,8 +301,11 @@ async def resolve_incident(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e),
         )
-    except Exception as e:
+    except AlreadyResolvedError:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This incident is already resolved.")
+    except Exception:
+        logger.exception("Resolve failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Resolution failed: {str(e)}",
+            detail="The incident could not be resolved. Try again in a minute.",
         )

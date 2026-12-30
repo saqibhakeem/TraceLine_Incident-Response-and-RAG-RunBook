@@ -216,6 +216,9 @@ def get_supabase_client() -> Any:
     url = settings.SUPABASE_URL.strip()
     key = settings.SUPABASE_SERVICE_ROLE_KEY.strip()
 
+    if settings.is_live_supabase and (not key or "your_supabase" in key):
+        raise RuntimeError("SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is missing.")
+
     # Automatically use in-memory dev client if credentials are placeholders
     is_placeholder = (
         not url
@@ -229,14 +232,11 @@ def get_supabase_client() -> Any:
         return _dev_client_singleton
 
     if _supabase_client_singleton is None:
-        try:
-            _supabase_client_singleton = create_client(
-                url,
-                key,
-                options=ClientOptions(auto_refresh_token=False, persist_session=False),
-            )
-        except Exception:
-            return _dev_client_singleton
+        _supabase_client_singleton = create_client(
+            url,
+            key,
+            options=ClientOptions(auto_refresh_token=False, persist_session=False),
+        )
 
     return _supabase_client_singleton
 

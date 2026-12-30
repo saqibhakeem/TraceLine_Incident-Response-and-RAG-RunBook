@@ -8,7 +8,7 @@
 - **FR-05 Structure-Aware Chunking:** System must split documents along section headings while keeping fenced code blocks (` ``` `) intact inside a single chunk.
 - **FR-06 Multi-Agent Triage Pipeline:** Submitting raw error logs must trigger a 3-step agent execution pipeline with observable tool calls and structured outputs.
 - **FR-07 Grounded Citations:** Mitigation steps returned by the agent must attach `source_file`, `section_title`, and `similarity_score` from retrieved chunks.
-- **FR-08 Hallucination Guardrail:** If maximum cosine similarity for a query is below `0.45`, the Researcher Agent must flag `runbook_found = false` and instruct the user to upload documentation rather than fabricating shell commands.
+- **FR-08 Hallucination Guardrail:** If maximum cosine similarity for a query is below `0.70`, the Researcher Agent must flag `runbook_found = false` and instruct the user to upload documentation rather than fabricating shell commands.
 - **FR-09 Incident Lifecycle & Post-Mortem:** Users can add timeline updates to active incidents and resolve them. Resolving triggers automated SLA/MTTR calculation, Markdown post-mortem generation, and vector re-indexing.
 - **FR-10 Mobile Client Sync:** Flutter mobile app must authenticate with the same backend, list active incidents, trigger mobile triage, and post timeline notes.
 

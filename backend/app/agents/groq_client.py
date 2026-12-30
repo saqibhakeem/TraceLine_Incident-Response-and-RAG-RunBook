@@ -1,21 +1,28 @@
 import asyncio
 import json
+import re
 import time
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 from groq import AsyncGroq
 
 from app.core.config import settings
 from app.schemas.incident import AgentTrace
 
+MAX_ATTEMPTS = 4
+MAX_WAIT_SECONDS = 12.0
+
 _groq_client_override: Optional[Any] = None
 
 
+class AILimitError(Exception):
+    """Every model has reached its Groq usage limit."""
+
+
 def get_groq_client() -> AsyncGroq:
-    global _groq_client_override
     if _groq_client_override is not None:
         return _groq_client_override
     api_key = settings.GROQ_API_KEY.strip() or "placeholder-key"
-    return AsyncGroq(api_key=api_key)
+    return AsyncGroq(api_key=api_key, max_retries=0)
 
 
 def set_groq_client_override(client: Optional[Any]) -> None:
@@ -23,109 +30,94 @@ def set_groq_client_override(client: Optional[Any]) -> None:
     _groq_client_override = client
 
 
+def _is_limit(message: str) -> bool:
+    return "429" in message or "rate limit" in message or "quota" in message
+
+
+def _retry_after(message: str) -> Optional[float]:
+    match = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|s))?", message)
+    if not match or not any(match.groups()):
+        return None
+    hours, minutes, value, unit = match.groups()
+    seconds = float(value or 0) / (1000 if unit == "ms" else 1)
+    return int(hours or 0) * 3600 + int(minutes or 0) * 60 + seconds
+
+
 async def execute_groq_completion(
     messages: List[Dict[str, Any]],
     model: str,
-    tools: Optional[List[Dict[str, Any]]] = None,
     response_format: Optional[Dict[str, Any]] = None,
     temperature: float = 0.1,
     max_tokens: int = 2048,
 ) -> Any:
-    # Groq rejects combining tool definitions with JSON mode
-    actual_tools = tools if tools else None
-    actual_response_format = None if actual_tools else response_format
+    """Call Groq, moving to the other model when one reaches its limit. Each model has its own limit."""
+    other = settings.GROQ_FAST_MODEL if model != settings.GROQ_FAST_MODEL else settings.GROQ_REASONING_MODEL
+    client = get_groq_client()
+    current, limited = model, set()
 
-    groq_client = get_groq_client()
-    current_model = model
-    retries = 3
-    delays = [1.0, 2.0, 4.0]
-
-    for attempt in range(retries):
-        try:
-            kwargs: Dict[str, Any] = {
-                "model": current_model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            }
-            if actual_tools:
-                kwargs["tools"] = actual_tools
-                kwargs["tool_choice"] = "auto"
-            elif actual_response_format:
-                kwargs["response_format"] = actual_response_format
-
-            return await groq_client.chat.completions.create(**kwargs)
-        except Exception as e:
-            err_str = str(e).lower()
-
-            # Resilient fallback if the model tried to call an undeclared tool like 'json'
-            if actual_tools and ("attempted to call tool" in err_str or "tool_use_failed" in err_str or "tool call validation failed" in err_str):
-                try:
-                    fallback_kwargs: Dict[str, Any] = {
-                        "model": current_model,
-                        "messages": messages,
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                    }
-                    if response_format:
-                        fallback_kwargs["response_format"] = response_format
-                    return await groq_client.chat.completions.create(**fallback_kwargs)
-                except Exception:
-                    pass
-
-            is_quota_or_rate = "429" in err_str or "rate limit" in err_str or "quota" in err_str
-            if is_quota_or_rate and current_model != settings.GROQ_FAST_MODEL:
-                current_model = settings.GROQ_FAST_MODEL
-                continue
-            if attempt < retries - 1:
-                await asyncio.sleep(delays[attempt])
-            else:
-                raise e
-
-
-async def execute_tool_calls_parallel(
-    tool_calls: List[Any],
-    agent_name: str,
-    executor: Callable[[str, Dict[str, Any]], Awaitable[Any]],
-    on_trace: Optional[Callable[[AgentTrace], Awaitable[None]]] = None,
-) -> Tuple[List[Dict[str, Any]], List[AgentTrace], List[Tuple[str, Any]]]:
-    async def _run_single(tc: Any) -> Tuple[Dict[str, Any], AgentTrace, Tuple[str, Any]]:
-        start_t = time.perf_counter()
-        tool_name = tc.function.name
-        status_str = "success"
-        try:
-            args = json.loads(tc.function.arguments or "{}")
-            result = await executor(tool_name, args)
-        except Exception as exc:
-            result = {"error": str(exc)}
-            status_str = "error"
-
-        duration_ms = int((time.perf_counter() - start_t) * 1000)
-        trace = AgentTrace(
-            agent=agent_name,
-            tool=tool_name,
-            duration_ms=max(1, duration_ms),
-            status=status_str,
-        )
-        tool_msg = {
-            "role": "tool",
-            "tool_call_id": tc.id,
-            "content": json.dumps(result),
+    for attempt in range(MAX_ATTEMPTS):
+        kwargs: Dict[str, Any] = {
+            "model": current,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
         }
-        return tool_msg, trace, (tool_name, result)
+        if response_format:
+            kwargs["response_format"] = response_format
+        try:
+            return await client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            message = str(exc).lower()
+            last = attempt == MAX_ATTEMPTS - 1
+            if _is_limit(message):
+                limited.add(current)
+                alternative = other if current == model else model
+                if alternative not in limited and not last:
+                    current = alternative
+                    continue
+                wait = _retry_after(message)
+                if last or wait is None or wait > MAX_WAIT_SECONDS:
+                    raise AILimitError("The AI service has reached its usage limit.") from exc
+                await asyncio.sleep(wait + 0.5)
+                limited.clear()
+            elif last or "401" in message or "invalid api key" in message:
+                raise
+            else:
+                await asyncio.sleep(2.0**attempt)
+    raise RuntimeError("Unreachable")
 
-    # Execute same-turn tool calls concurrently while preserving original tool_calls order
-    batch_results = await asyncio.gather(*(_run_single(tc) for tc in tool_calls))
 
-    tool_messages: List[Dict[str, Any]] = []
-    step_traces: List[AgentTrace] = []
-    named_outputs: List[Tuple[str, Any]] = []
+async def complete_json(messages: List[Dict[str, Any]], model: str) -> Dict[str, Any]:
+    """Return the model's JSON object, or an empty one when no attempt gives readable JSON."""
+    try:
+        completion = await execute_groq_completion(messages=messages, model=model, response_format={"type": "json_object"})
+        data = json.loads(completion.choices[0].message.content or "{}")
+    except AILimitError:
+        raise
+    except Exception as exc:
+        text = str(exc).lower()
+        if isinstance(exc, json.JSONDecodeError) or "json_validate_failed" in text or "parse_failed" in text:
+            return {}
+        raise
+    return data if isinstance(data, dict) else {}
 
-    for tool_msg, trace, named_out in batch_results:
-        tool_messages.append(tool_msg)
-        step_traces.append(trace)
-        named_outputs.append(named_out)
-        if on_trace:
-            await on_trace(trace)
 
-    return tool_messages, step_traces, named_outputs
+async def run_tool(
+    agent: str,
+    tool: str,
+    call: Callable[[], Awaitable[Any]],
+    traces: List[AgentTrace],
+    on_trace: Optional[Callable[[AgentTrace], Awaitable[None]]] = None,
+) -> Any:
+    """Run one tool and record it. A failing tool returns None, so the others still count."""
+    start = time.perf_counter()
+    status, result = "success", None
+    try:
+        result = await call()
+    except Exception:
+        status = "error"
+    trace = AgentTrace(agent=agent, tool=tool, duration_ms=max(1, int((time.perf_counter() - start) * 1000)), status=status)
+    traces.append(trace)
+    if on_trace:
+        await on_trace(trace)
+    return result

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
-import { api } from "../lib/api";
+import { api, formatApiError } from "../lib/api";
 import { useAuth } from "./AuthContext";
 import { Service, DocumentItem, IncidentSummary, TeamMember } from "../types";
 
@@ -10,6 +10,7 @@ interface WorkspaceDataContextType {
   documents: DocumentItem[];
   knowledgeLoading: boolean;
   hasLoadedKnowledge: boolean;
+  knowledgeError: string | null;
   refreshKnowledge: (force?: boolean) => Promise<void>;
   removeDocumentFromCache: (id: string) => void;
 
@@ -22,6 +23,7 @@ interface WorkspaceDataContextType {
   getIncidents: (filter: IncidentFilter) => IncidentSummary[];
   incidentsLoading: boolean;
   hasLoadedIncidents: (filter: IncidentFilter) => boolean;
+  incidentsError: string | null;
   refreshIncidents: (filter?: IncidentFilter, force?: boolean) => Promise<void>;
   invalidateIncidents: () => void;
 }
@@ -36,6 +38,8 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [knowledgeLoading, setKnowledgeLoading] = useState(false);
   const [hasLoadedKnowledge, setHasLoadedKnowledge] = useState(false);
+  const [knowledgeError, setKnowledgeError] = useState<string | null>(null);
+  const [incidentsError, setIncidentsError] = useState<string | null>(null);
   const hasLoadedKnowledgeRef = useRef(false);
 
   const [incidentsByFilter, setIncidentsByFilter] = useState<Partial<Record<IncidentFilter, IncidentSummary[]>>>({});
@@ -77,8 +81,9 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
           setDocuments(docRes.data);
           setHasLoadedKnowledge(true);
           hasLoadedKnowledgeRef.current = true;
+          setKnowledgeError(null);
         } catch (err) {
-          console.error("Failed to fetch knowledge hub data", err);
+          setKnowledgeError(formatApiError(err));
         } finally {
           setKnowledgeLoading(false);
         }
@@ -132,8 +137,9 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
         const res = await api.get<IncidentSummary[]>(`/incidents${param}`);
         incidentsByFilterRef.current = { ...incidentsByFilterRef.current, [filter]: res.data };
         setIncidentsByFilter(incidentsByFilterRef.current);
+        setIncidentsError(null);
       } catch (err) {
-        console.error("Failed to load incidents", err);
+        setIncidentsError(formatApiError(err));
       } finally {
         setIncidentsLoading(false);
       }
@@ -163,6 +169,7 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
         documents,
         knowledgeLoading,
         hasLoadedKnowledge,
+        knowledgeError,
         refreshKnowledge,
         removeDocumentFromCache,
         members,
@@ -173,6 +180,7 @@ export const WorkspaceDataProvider: React.FC<{ children: React.ReactNode }> = ({
         getIncidents,
         incidentsLoading,
         hasLoadedIncidents,
+        incidentsError,
         refreshIncidents,
         invalidateIncidents,
       }}

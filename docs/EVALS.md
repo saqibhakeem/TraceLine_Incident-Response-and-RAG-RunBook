@@ -19,9 +19,17 @@ Run these five verification tests before recording the submission video to guara
 
 ## Test 4: Zero-Hallucination Refusal
 1. Submit a Kafka broker error log when the team only has PostgreSQL runbooks uploaded.
-2. **Expected Pass:** Similarity scores are below `0.45`; agent sets `runbook_found: false` and advises uploading a Kafka runbook rather than inventing `kafka-topics.sh` commands.
+2. **Expected Pass:** No runbook section passes the similarity cut-off in `retriever.py`; agent sets `runbook_found: false` and advises uploading a Kafka runbook rather than inventing `kafka-topics.sh` commands.
 
 ## Test 5: Closed-Loop Post-Mortem Indexing & Mobile Sync
 1. Resolve the open PostgreSQL incident with root cause notes.
 2. Verify a new document with `doc_type = 'post_mortem'` appears in `GET /api/v1/documents`.
 3. Open the Flutter mobile app logged in as User A and verify the incident status shows `RESOLVED` with computed `mttr_minutes`.
+
+## Scored Test Set
+`backend/evals/cases.jsonl` holds 40 incidents: 10 covered by a runbook, 10 not covered, 10 that only look similar, 5 very long logs and 5 with hidden instructions. Each covered case names its runbook section, the `main` fix and the other commands that `fits` allows.
+
+- `python -m evals.run --search --check` tests search only and runs in GitHub Actions.
+- `python -m evals.run` uses the real models. Results are saved in `backend/evals/results/`.
+- `--continue` finishes a run that stopped at the Groq limit. `--rescore` scores the last run again without calling a model.
+- `python scripts/check_threshold.py` shows whether the similarity cut-off still separates related and unrelated incidents. Run it after changing the embedding model or the runbooks.

@@ -6,6 +6,7 @@ from supabase import Client
 
 from app.core.auth import get_current_tenant, get_current_user
 from app.core.database import get_supabase_client
+from app.core.rate_limit import rate_limit_by_ip, rate_limit_by_login
 from app.schemas.auth import AuthenticatedUser, TenantContext
 from app.schemas.team import (
     TeamCreate,
@@ -20,11 +21,20 @@ from app.schemas.team import (
 router = APIRouter(prefix="/teams", tags=["teams"])
 
 
+CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
 def _generate_invite_code(name: str) -> str:
     cleaned = "".join(c for c in name.upper() if c in string.ascii_uppercase)
-    prefix = cleaned[:3] if len(cleaned) >= 3 else "".join(secrets.choice(string.ascii_uppercase) for _ in range(3))
-    digits = f"{secrets.randbelow(9000) + 1000}"
-    return f"{prefix}-{digits}"
+    prefix = (cleaned + "TEAM")[:3]
+    secret = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
+    return f"{prefix}-{secret[:4]}-{secret[4:]}"
+
+
+def _replace_invite_code(client: Client, team_id: str, team_name: str) -> str:
+    code = _generate_invite_code(team_name)
+    client.table("teams").update({"invite_code": code}).eq("id", team_id).execute()
+    return code
 
 
 def _ensure_auth_user_exists(client: Client, user_id: str, email: str = "") -> None:
@@ -44,7 +54,12 @@ def _ensure_auth_user_exists(client: Client, user_id: str, email: str = "") -> N
         pass
 
 
-@router.post("", response_model=TeamCreateResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=TeamCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_by_login(max_requests=10, window_seconds=3600))],
+)
 async def create_team(
     payload: TeamCreate,
     user: AuthenticatedUser = Depends(get_current_user),
@@ -88,13 +103,21 @@ async def create_team(
     )
 
 
-@router.post("/join", response_model=TeamJoinResponse, status_code=status.HTTP_200_OK)
+@router.post(
+    "/join",
+    response_model=TeamJoinResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[
+        Depends(rate_limit_by_ip(max_requests=20, window_seconds=600)),
+        Depends(rate_limit_by_login(max_requests=10, window_seconds=600)),
+    ],
+)
 async def join_team(
     payload: TeamJoin,
     user: AuthenticatedUser = Depends(get_current_user),
     client: Client = Depends(get_supabase_client),
 ) -> TeamJoinResponse:
-    code = payload.invite_code.strip()
+    code = payload.invite_code.strip().upper()
     team_res = client.table("teams").select("id, name, invite_code").eq("invite_code", code).limit(1).execute()
     if not team_res.data:
         raise HTTPException(
@@ -374,4 +397,16 @@ async def remove_team_member(
         .eq("user_id", target_user_id)
         .execute()
     )
-    return {"status": "removed", "user_id": target_user_id}
+    # The removed person knows the old code
+    invite_code = _replace_invite_code(client, tenant.team_id, tenant.team_name)
+    return {"status": "removed", "user_id": target_user_id, "invite_code": invite_code}
+
+
+@router.post("/me/invite-code", status_code=status.HTTP_200_OK)
+async def replace_invite_code(
+    tenant: TenantContext = Depends(get_current_tenant),
+    client: Client = Depends(get_supabase_client),
+) -> Dict[str, str]:
+    if tenant.role.lower() not in ("admin", "leader"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the team leader can change the invite code.")
+    return {"invite_code": _replace_invite_code(client, tenant.team_id, tenant.team_name)}

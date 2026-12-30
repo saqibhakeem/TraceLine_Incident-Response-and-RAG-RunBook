@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 
 
 class TriageRequest(BaseModel):
-    raw_log: str = Field(..., min_length=5)
+    raw_log: str = Field(..., min_length=5, max_length=400_000)
     service_id: Optional[str] = None
 
 
@@ -70,7 +70,7 @@ class TriageResponse(BaseModel):
 
 
 class IncidentEventCreate(BaseModel):
-    note: str = Field(..., min_length=1)
+    note: str = Field(..., min_length=1, max_length=4000)
 
 
 class IncidentEventResponse(BaseModel):
@@ -104,8 +104,8 @@ class IncidentDetailResponse(BaseModel):
 
 
 class ResolveRequest(BaseModel):
-    root_cause: str = Field(..., min_length=5)
-    resolution_steps: str = Field(..., min_length=5)
+    root_cause: str = Field(..., min_length=5, max_length=8000)
+    resolution_steps: str = Field(..., min_length=5, max_length=8000)
 
 
 class ResolveResponse(BaseModel):

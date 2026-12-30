@@ -4,7 +4,9 @@ from supabase import Client
 
 from app.rag.embedder import get_embedder
 
-SIMILARITY_THRESHOLD = 0.45
+# Measured with scripts/check_threshold.py on bge-small-en-v1.5. Unrelated incidents score up to
+# about 0.69 with this model, so 0.45 let every one of them through. Measure again if the model changes.
+SIMILARITY_THRESHOLD = 0.70
 
 
 @dataclass
